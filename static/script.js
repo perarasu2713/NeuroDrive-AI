@@ -1517,8 +1517,8 @@ if ($("contactsList")) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
 
-  canvas.width = 640;
-  canvas.height = 480;
+  canvas.width = 320;
+  canvas.height = 240;
 
   function updateCameraStatus(message, type = "") {
     cameraStatus.textContent = message;
@@ -1551,7 +1551,7 @@ if ($("contactsList")) {
 
     try {
       if (video.readyState < 2) {
-        setTimeout(sendCameraFrame, 100);
+        setTimeout(sendCameraFrame, 500);
         return;
       }
 
@@ -1564,7 +1564,7 @@ if ($("contactsList")) {
       );
 
       const frameBlob = await new Promise(resolve => {
-        canvas.toBlob(resolve, "image/jpeg", 0.75);
+        canvas.toBlob(resolve, "image/jpeg", 0.55);
       });
 
       if (!frameBlob || !monitoring) {
@@ -1604,17 +1604,32 @@ if ($("contactsList")) {
       video.style.display = "none";
 
     } catch (error) {
-      console.error("Camera processing:", error);
-
-      if (monitoring) {
-        updateCameraStatus("PROCESSING ERROR", "error");
-        await stopMonitoring();
-        return;
-      }
-    }
+    console.error("Camera processing:", error);
 
     if (monitoring) {
-      setTimeout(sendCameraFrame, 100);
+        sendCameraFrame.retryCount = (sendCameraFrame.retryCount || 0) + 1;
+
+        if (sendCameraFrame.retryCount <= 3) {
+            updateCameraStatus("SERVER BUSY - RETRYING", "error");
+
+            setTimeout(() => {
+                if (monitoring) {
+                    sendCameraFrame();
+                }
+            }, 2000);
+
+            return;
+        }
+
+        updateCameraStatus("PROCESSING FAILED", "error");
+        await stopMonitoring();
+        sendCameraFrame.retryCount = 0;
+        return;
+    }
+}
+
+    if (monitoring) {
+      setTimeout(sendCameraFrame, 500);
     } else {
       processingLoop = false;
     }
