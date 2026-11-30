@@ -1,0 +1,59 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#070b14">
+  <title>Register | NEO Drive Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+</head>
+<body class="auth-page">
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <main class="auth-layout">
+    <section class="auth-visual">
+      <a class="brand" href="{{ url_for('register') }}"><span class="brand-mark">N</span><span><strong>NEO</strong><small>DRIVE MONITOR</small></span></a>
+      <div class="auth-hero">
+        <p class="eyebrow">JOIN THE SAFETY NETWORK</p>
+        <h1>Drive smarter.<br><span>Stay protected.</span></h1>
+        <p>Create your account to activate intelligent driver monitoring and emergency support features.</p>
+        <div class="auth-feature"><i class="fa-solid fa-eye"></i> AI-based drowsiness detection</div>
+        <div class="auth-feature"><i class="fa-solid fa-chart-line"></i> Live safety analytics</div>
+        <div class="auth-feature"><i class="fa-solid fa-users"></i> Trusted emergency contacts</div>
+      </div>
+      <div class="auth-footnote">NEXTGEN DRIVE MONITOR · 2026</div>
+    </section>
+
+    <section class="auth-form-side">
+      <form class="auth-card" method="POST" action="{{ url_for('register') }}">
+        <p class="eyebrow">CREATE YOUR PROFILE</p>
+        <h2>Get started</h2>
+        <p class="muted">Set up your personal driver monitoring account.</p>
+
+        {% if error %}
+          <div class="error-message" role="alert">{{ error }}</div>
+        {% endif %}
+
+        <label>Full name
+          <input type="text" name="name" placeholder="Enter your full name" autocomplete="name" maxlength="80" required>
+        </label>
+        <label>Mobile number
+          <input type="tel" name="mobile" placeholder="10-digit mobile number" autocomplete="tel" maxlength="16" required>
+        </label>
+        <label>Password
+          <input type="password" name="password" placeholder="Minimum 8 characters" autocomplete="new-password" minlength="8" required>
+        </label>
+        <label>Confirm password
+          <input type="password" name="confirm_password" placeholder="Re-enter your password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <button class="primary-btn auth-submit" type="submit">Create Account <i class="fa-solid fa-arrow-right"></i></button>
+        <p class="auth-switch">Already registered? <a href="{{ url_for('login') }}">Sign in</a></p>
+        <div class="secure-note"><i class="fa-solid fa-lock"></i> Your account details are handled securely.</div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

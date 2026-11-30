@@ -1,0 +1,53 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#070b14">
+  <title>Login | NEO Drive Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+</head>
+<body class="auth-page">
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <main class="auth-layout">
+    <section class="auth-visual">
+      <a class="brand" href="{{ url_for('login') }}"><span class="brand-mark">N</span><span><strong>NEO</strong><small>DRIVE MONITOR</small></span></a>
+      <div class="auth-hero">
+        <p class="eyebrow">INTELLIGENT MOBILITY / 2050</p>
+        <h1>Every journey.<br><span>Safer by design.</span></h1>
+        <p>Advanced AI-powered driver monitoring built to detect fatigue and help protect every journey.</p>
+        <div class="auth-feature"><i class="fa-solid fa-shield-halved"></i> Real-time driver safety intelligence</div>
+        <div class="auth-feature"><i class="fa-solid fa-bell"></i> Emergency contact notifications</div>
+        <div class="auth-feature"><i class="fa-solid fa-location-dot"></i> GPS-assisted emergency support</div>
+      </div>
+      <div class="auth-footnote">NEXTGEN DRIVE MONITOR · 2026</div>
+    </section>
+
+    <section class="auth-form-side">
+      <form class="auth-card" method="POST" action="{{ url_for('login') }}">
+        <p class="eyebrow">SECURE ACCESS</p>
+        <h2>Welcome back</h2>
+        <p class="muted">Sign in to access your safety dashboard.</p>
+
+        {% if error %}
+          <div class="error-message" role="alert">{{ error }}</div>
+        {% endif %}
+
+        <label>Mobile number
+          <input type="tel" name="mobile" placeholder="Enter your registered mobile" autocomplete="tel" required>
+        </label>
+        <label>Password
+          <input type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required>
+        </label>
+        <button class="primary-btn auth-submit" type="submit">Access Dashboard <i class="fa-solid fa-arrow-right"></i></button>
+        <p class="auth-switch">New to NEO? <a href="{{ url_for('register') }}">Create an account</a></p>
+        <div class="secure-note"><i class="fa-solid fa-lock"></i> Your account is protected by secure authentication.</div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

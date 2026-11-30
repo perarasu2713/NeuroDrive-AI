@@ -1,0 +1,183 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#070b14">
+  <title>NEO | NextGen Drive Monitor</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+</head>
+<body class="dashboard-page">
+
+  <canvas id="bgCanvas"></canvas>
+  <div class="ambient ambient-one"></div>
+  <div class="ambient ambient-two"></div>
+
+  <div id="loader" class="loader">
+    <div class="loader-core"></div>
+    <p>INITIALIZING NEO SYSTEM</p>
+  </div>
+
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark"><i class="fa-solid fa-eye"></i></span>
+        <span><strong>NEO</strong><small>DRIVE MONITOR</small></span>
+      </a>
+
+      <div class="system-status"><span class="pulse-dot"></span> SYSTEM ONLINE</div>
+
+      <div class="top-actions">
+        <button id="soundBtn" class="icon-btn" type="button" title="Toggle sound">
+          <i class="fa-solid fa-volume-xmark"></i><span>Sound OFF</span>
+        </button>
+        <button id="graphBtn" class="icon-btn" type="button">
+          <i class="fa-solid fa-chart-line"></i><span>Analytics</span>
+        </button>
+        <button id="fullBtn" class="icon-btn" type="button" title="Fullscreen">
+          <i class="fa-solid fa-expand"></i>
+        </button>
+        <a class="logout-btn" href="{{ url_for('logout') }}">
+          <i class="fa-solid fa-arrow-right-from-bracket"></i><span>Logout</span>
+        </a>
+      </div>
+    </header>
+
+    <section class="welcome-row">
+      <div>
+        <p class="eyebrow">ADVANCED DRIVER SAFETY PLATFORM / 2050</p>
+        <h1>Welcome back, <span>{{ driver_name }}</span></h1>
+        <p class="subheading">Your intelligent driving safety command center.</p>
+      </div>
+      <div class="live-clock"><span class="pulse-dot"></span> LIVE MONITORING</div>
+    </section>
+
+    <section class="main-grid">
+      <article class="panel camera-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">01 / VISUAL INPUT</p>
+            <h2>Driver Monitoring</h2>
+          </div>
+          <span class="live-label"><span class="pulse-dot"></span> LIVE FEED</span>
+        </div>
+
+        <div class="video-frame">
+          <div class="camera-corner corner-tl"></div>
+          <div class="camera-corner corner-tr"></div>
+          <div class="camera-corner corner-bl"></div>
+          <div class="camera-corner corner-br"></div>
+          <img src="{{ url_for('video') }}" alt="Live driver monitoring camera feed">
+          <div class="video-overlay"><span>CAM 01</span><span>AI VISION ACTIVE</span></div>
+        </div>
+        <div class="camera-caption">
+          <span><i class="fa-solid fa-shield-halved"></i> Face mesh analysis active</span>
+          <span>REAL-TIME PROCESSING</span>
+        </div>
+      </article>
+
+      <article class="panel safety-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">02 / AI SAFETY ENGINE</p>
+            <h2>Driver Status</h2>
+          </div>
+          <span class="status-chip"><span class="pulse-dot"></span> MONITORING</span>
+        </div>
+
+        <div class="status-display">
+          <div class="ring" id="safetyRing">
+            <div class="inner-circle">
+              <i class="fa-solid fa-eye"></i>
+              <strong id="status">AWAKE</strong>
+              <small>DRIVER STATE</small>
+            </div>
+          </div>
+        </div>
+        <div class="status-description" id="statusDescription">
+          Driver attention is being monitored continuously.
+        </div>
+
+        <div class="metric-grid">
+          <div class="metric-card">
+            <span class="metric-icon cyan"><i class="fa-solid fa-eye"></i></span>
+            <div><small>TOTAL BLINKS</small><strong id="blinks">0</strong></div>
+          </div>
+          <div class="metric-card">
+            <span class="metric-icon violet"><i class="fa-solid fa-face-meh"></i></span>
+            <div><small>TOTAL YAWNS</small><strong id="yawns">0</strong></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="section-heading">
+      <div><p class="eyebrow">03 / SAFETY NETWORK</p><h2>Emergency Contacts</h2></div>
+      <span class="section-note">CONNECTED SUPPORT SYSTEM</span>
+    </section>
+
+    <section class="panel content-panel">
+      <div class="panel-heading">
+        <div><h3>Manage trusted contacts</h3><p class="muted">Add people who should receive emergency notifications.</p></div>
+        <span id="contactCount" class="count-pill">0 Contacts</span>
+      </div>
+
+      <div class="contact-form">
+        <label>Contact name<input id="contactName" type="text" placeholder="Enter full name" maxlength="80"></label>
+        <label>Mobile number<input id="contactMobile" type="tel" placeholder="10-digit mobile number" maxlength="15"></label>
+        <label>Relationship<input id="contactRelationship" type="text" placeholder="Family, Friend..." maxlength="40"></label>
+        <button id="addContactBtn" class="primary-btn" type="button"><i class="fa-solid fa-plus"></i> Add Contact</button>
+      </div>
+      <p id="contactMessage" class="feedback" aria-live="polite"></p>
+      <div id="contactsList" class="contacts-list">Loading emergency contacts...</div>
+    </section>
+
+    <section class="section-heading">
+      <div><p class="eyebrow">04 / LOCATION SERVICES</p><h2>Driver Location</h2></div>
+      <span class="section-note">GPS POSITIONING</span>
+    </section>
+
+    <section class="panel content-panel gps-panel">
+      <div class="gps-top">
+        <div class="gps-symbol"><i class="fa-solid fa-location-crosshairs"></i></div>
+        <div class="gps-copy"><h3>Live GPS coordinates</h3><p class="muted">Capture and securely save your current location for emergency assistance.</p></div>
+        <button id="getLocationBtn" class="primary-btn" type="button"><i class="fa-solid fa-satellite-dish"></i> Get Location</button>
+      </div>
+      <p id="gpsStatus" class="feedback" aria-live="polite">Location has not been requested.</p>
+      <div id="locationDetails" class="location-grid" style="display:none">
+        <div><small>LATITUDE</small><strong id="latitude">--</strong></div>
+        <div><small>LONGITUDE</small><strong id="longitude">--</strong></div>
+        <div><small>ACCURACY</small><strong id="accuracy">--</strong></div>
+        <a id="googleMapsLink" href="#" target="_blank" rel="noopener noreferrer" class="map-link"><i class="fa-solid fa-map-location-dot"></i> Open in Google Maps</a>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span><strong>NEO</strong> NEXTGEN DRIVE MONITOR</span>
+      <span>AI-POWERED DRIVER SAFETY SYSTEM · 2026</span>
+    </footer>
+  </main>
+
+  <div id="graphPopup" class="modal">
+    <div class="modal-card">
+      <div class="modal-heading">
+        <div><p class="eyebrow">REAL-TIME ANALYTICS</p><h2>Eye Aspect Ratio</h2></div>
+        <button id="closeGraphBtn" class="close-btn" type="button" aria-label="Close analytics"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <p class="muted">EAR measurements over the current monitoring session.</p>
+      <div class="chart-wrap"><canvas id="chart"></canvas></div>
+      <div class="chart-legend"><span><i class="legend-dot cyan-dot"></i> EAR measurement</span><span><i class="legend-dot red-dot"></i> Drowsiness threshold (0.18)</span></div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environments
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Local databases and session data
+*.db
+*.sqlite
+*.sqlite3
+session_data.csv
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Backup files
+*_backup.py
+*.backup
+
+# Local IDE settings
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test utilities
+test_*.py
+get_chat_id.py
+send_test_notification.py
+
+# Face recognition training data
+face_model.yml
+face_labels.json
+# Previous Git repository backup
+.git-old-backup/
+
+# Optional unused face recognition scripts
+personalized_alert.py
+train_faces.py

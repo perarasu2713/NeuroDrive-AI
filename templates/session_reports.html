@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Monitoring Reports | NextGen Drive Monitor</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 30px;
+            background: #080d18;
+            color: #eaf3ff;
+            font-family: Arial, sans-serif;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: auto;
+        }
+
+        h1 {
+            color: #40dfff;
+        }
+
+        .top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        a {
+            color: #40dfff;
+            text-decoration: none;
+            background: #14243b;
+            border: 1px solid #24506d;
+            border-radius: 8px;
+            padding: 11px 16px;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            margin-top: 25px;
+            background: #101a2b;
+            border-radius: 12px;
+            padding: 15px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 800px;
+        }
+
+        th, td {
+            padding: 14px;
+            border-bottom: 1px solid #25364d;
+            text-align: left;
+        }
+
+        th {
+            color: #40dfff;
+        }
+
+        #message {
+            color: #aabbd0;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="top">
+        <div>
+            <h1>Monitoring Session Reports</h1>
+            <p>Driver: {{ driver_name }}</p>
+        </div>
+
+        <div>
+            <a href="/">Dashboard</a>
+            <a href="/history">Alert History</a>
+            <a href="/api/history/sessions/export.csv">Export CSV</a>
+        </div>
+    </div>
+
+    <p id="message">Loading session reports...</p>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Session</th>
+                    <th>Started</th>
+                    <th>Ended</th>
+                    <th>Duration</th>
+                    <th>Blinks</th>
+                    <th>Yawns</th>
+                    <th>Alerts</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody id="sessionRows"></tbody>
+        </table>
+    </div>
+
+</div>
+
+<script>
+function formatDuration(seconds) {
+    seconds = Number(seconds || 0);
+
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const remainingSeconds = seconds % 60;
+
+    return `${hours}h ${minutes}m ${remainingSeconds}s`;
+}
+
+async function loadSessions() {
+    const message = document.getElementById("message");
+    const tbody = document.getElementById("sessionRows");
+
+    try {
+        const response = await fetch("/api/history/sessions");
+
+        if (!response.ok) {
+            throw new Error("Could not load monitoring reports.");
+        }
+
+        const sessions = await response.json();
+
+        tbody.replaceChildren();
+
+        if (!sessions.length) {
+            message.textContent = "No monitoring sessions recorded yet.";
+            return;
+        }
+
+        message.textContent =
+            sessions.length + " monitoring sessions found.";
+
+        sessions.forEach(item => {
+            const row = document.createElement("tr");
+
+            const values = [
+                item.id,
+                item.started_at,
+                item.ended_at || "In progress",
+                formatDuration(item.duration_seconds),
+                item.total_blinks,
+                item.total_yawns,
+                item.total_alerts,
+                item.status
+            ];
+
+            values.forEach(value => {
+                const cell = document.createElement("td");
+                cell.textContent = value ?? "-";
+                row.appendChild(cell);
+            });
+
+            tbody.appendChild(row);
+        });
+
+    } catch (error) {
+        message.textContent = error.message;
+    }
+}
+
+loadSessions();
+</script>
+
+</body>
+</html>

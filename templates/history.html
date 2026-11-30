@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergency Alert History | NextGen Drive Monitor</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 30px;
+            background: #080d18;
+            color: #eaf3ff;
+            font-family: Arial, sans-serif;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: auto;
+        }
+
+        h1 {
+            color: #40dfff;
+        }
+
+        .top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        a, button {
+            color: #40dfff;
+            text-decoration: none;
+            background: #14243b;
+            border: 1px solid #24506d;
+            border-radius: 8px;
+            padding: 11px 16px;
+            cursor: pointer;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            margin-top: 25px;
+            background: #101a2b;
+            border-radius: 12px;
+            padding: 15px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 750px;
+        }
+
+        th, td {
+            padding: 14px;
+            border-bottom: 1px solid #25364d;
+            text-align: left;
+        }
+
+        th {
+            color: #40dfff;
+        }
+
+        .success {
+            color: #56e69b;
+        }
+
+        .failed {
+            color: #ff7373;
+        }
+
+        #message {
+            color: #aabbd0;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="top">
+        <div>
+            <h1>Emergency Alert History</h1>
+            <p>Driver: {{ driver_name }}</p>
+        </div>
+
+        <div>
+            <a href="/">Dashboard</a>
+            <a href="/session-reports">Session Reports</a>
+            <a href="/api/history/alerts/export.csv">Export CSV</a>
+        </div>
+    </div>
+
+    <p id="message">Loading emergency alerts...</p>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Event</th>
+                    <th>Time</th>
+                    <th>GPS</th>
+                    <th>Telegram</th>
+                    <th>Gmail</th>
+                </tr>
+            </thead>
+
+            <tbody id="alertRows"></tbody>
+        </table>
+    </div>
+
+</div>
+
+<script>
+async function loadAlerts() {
+    const message = document.getElementById("message");
+    const tbody = document.getElementById("alertRows");
+
+    try {
+        const response = await fetch("/api/history/alerts");
+
+        if (!response.ok) {
+            throw new Error("Could not load alert history.");
+        }
+
+        const alerts = await response.json();
+
+        tbody.replaceChildren();
+
+        if (!alerts.length) {
+            message.textContent = "No emergency alerts recorded yet.";
+            return;
+        }
+
+        message.textContent = alerts.length + " alert records found.";
+
+        alerts.forEach(alert => {
+            const row = document.createElement("tr");
+
+            const gps = (
+                alert.latitude !== null &&
+                alert.longitude !== null
+            )
+                ? `${alert.latitude}, ${alert.longitude}`
+                : "Unavailable";
+
+            const values = [
+                alert.id,
+                alert.event_type,
+                alert.created_at,
+                gps,
+                alert.telegram_success ? "Delivered" : "Not delivered",
+                alert.gmail_success ? "Delivered" : "Not delivered"
+            ];
+
+            values.forEach((value, index) => {
+                const cell = document.createElement("td");
+                cell.textContent = value ?? "-";
+
+                if (index === 4 || index === 5) {
+                    cell.className =
+                        value === "Delivered" ? "success" : "failed";
+                }
+
+                row.appendChild(cell);
+            });
+
+            tbody.appendChild(row);
+        });
+
+    } catch (error) {
+        message.textContent = error.message;
+    }
+}
+
+loadAlerts();
+</script>
+
+</body>
+</html>
