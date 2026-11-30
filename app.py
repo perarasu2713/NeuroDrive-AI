@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import cv2
+import numpy as np
 
 from flask import (
     Flask,
@@ -85,6 +86,11 @@ drowsiness_detector.reset_detection_counters()
 
 ACTIVE_SESSIONS = {}
 SESSION_LOCK = threading.Lock()
+
+# Browser camera processing state
+FRAME_PROCESS_LOCK = threading.Lock()
+SESSION_BASELINES = {}
+ACTIVE_CAMERA_USER_ID = None
 
 
 def get_active_monitoring_session_id(user_id):
@@ -258,6 +264,44 @@ def stats():
         "status": status,
         "driver": session.get("driver_name")
     })
+
+
+# ============================================================
+# BROWSER VOICE ALERT API
+# ============================================================
+
+@app.route("/api/monitoring/voice-alert")
+def browser_voice_alert():
+
+    if "user_id" not in session:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    user_id = session["user_id"]
+
+    alert_callback = globals().get(
+        "get_browser_alert_state"
+    )
+
+    if not callable(alert_callback):
+        return jsonify({
+            "active": False,
+            "revision": 0,
+            "driver_name": session.get("driver_name", "Driver")
+        })
+
+    try:
+        alert_state = alert_callback(user_id)
+
+        return jsonify(alert_state)
+
+    except Exception:
+        app.logger.exception(
+            "Could not retrieve browser voice alert state."
+        )
+
+        return jsonify({
+            "error": "Could not retrieve voice alert state."
+        }), 500
 
 
 # ============================================================
@@ -835,165 +879,287 @@ def export_session_history_csv():
     return response
 
 
-# ============================================================
-# CAMERA INITIALIZATION
-# ============================================================
-
-cap = cv2.VideoCapture(0)
-
-if cap.isOpened():
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-else:
-    app.logger.error("Camera could not be opened.")
-
 
 # ============================================================
-# GENERATE CAMERA FRAMES
+# BROWSER CAMERA MONITORING API
 # ============================================================
 
+def cleanup_monitoring_session(user_id, monitoring_session_id):
+    """Finish a monitoring session and reset personalized alerts."""
 
-def generate_frames(user_id, driver_name):
-    monitoring_session_id = None
+    global ACTIVE_CAMERA_USER_ID
+
+    baseline = SESSION_BASELINES.pop(
+        monitoring_session_id,
+        {"blinks": 0, "yawns": 0}
+    )
+
+    cleanup_callback = globals().get(
+        "reset_personalized_alert_state"
+    )
+
+    if callable(cleanup_callback):
+        try:
+            cleanup_callback(user_id)
+        except Exception:
+            app.logger.exception(
+                "Could not reset personalized alert state."
+            )
 
     try:
-        if not cap.isOpened():
-            app.logger.error(
-                "Camera is not available."
-            )
-            return
-
-        # app.py is the single owner of monitoring sessions.
-        monitoring_session_id = start_monitoring_session(
-            user_id,
-            driver_name
+        finish_monitoring_session(
+            monitoring_session_id,
+            drowsiness_detector.TOTAL_BLINKS - baseline["blinks"],
+            drowsiness_detector.TOTAL_YAWNS - baseline["yawns"],
+            None,
+            user_id
         )
-        initial_blinks = drowsiness_detector.TOTAL_BLINKS
-        initial_yawns = drowsiness_detector.TOTAL_YAWNS
-
-        with SESSION_LOCK:
-            ACTIVE_SESSIONS[user_id] = monitoring_session_id
 
         app.logger.info(
-            "Monitoring session started: %s",
+            "Monitoring session completed: %s",
             monitoring_session_id
-        )
-
-        while True:
-            success, frame = cap.read()
-
-            if not success:
-                app.logger.error(
-                    "Could not read a frame from the camera."
-                )
-                break
-
-            # run_personalized.py replaces process_frame
-            # when the application starts through that file.
-            frame = drowsiness_detector.process_frame(frame)
-
-            success, buffer = cv2.imencode(
-                ".jpg",
-                frame
-            )
-
-            if not success:
-                continue
-
-            frame_bytes = buffer.tobytes()
-
-            yield (
-                b"--frame\r\n"
-                b"Content-Type: image/jpeg\r\n\r\n"
-                + frame_bytes
-                + b"\r\n"
-            )
-
-    except GeneratorExit:
-        app.logger.info(
-            "Video stream disconnected."
         )
 
     except Exception:
         app.logger.exception(
-            "Error during camera streaming."
+            "Could not finish monitoring session."
         )
 
-    finally:
-        # Stop personalized voice/alarm state before
-        # removing the active monitoring session.
-        cleanup_callback = globals().get(
-            "reset_personalized_alert_state"
-        )
+    with SESSION_LOCK:
+        if ACTIVE_SESSIONS.get(user_id) == monitoring_session_id:
+            ACTIVE_SESSIONS.pop(user_id, None)
 
-        if callable(cleanup_callback):
-            try:
+        if ACTIVE_CAMERA_USER_ID == user_id:
+            ACTIVE_CAMERA_USER_ID = None
+
+    drowsiness_detector.stop_alarm()
+
+
+# ============================================================
+# START MONITORING
+# ============================================================
+
+@app.route("/api/monitoring/start", methods=["POST"])
+def start_browser_monitoring():
+
+    global ACTIVE_CAMERA_USER_ID
+
+    if "user_id" not in session:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    user_id = session["user_id"]
+    driver_name = session.get(
+        "driver_name",
+        "Unknown Driver"
+    )
+
+    with FRAME_PROCESS_LOCK:
+
+        with SESSION_LOCK:
+            if ACTIVE_CAMERA_USER_ID is not None:
+                return jsonify({
+                    "error": "Another monitoring session is already active."
+                }), 409
+
+        monitoring_session_id = None
+
+        try:
+            # Reset old detection and personalized alert state.
+            cleanup_callback = globals().get(
+                "reset_personalized_alert_state"
+            )
+
+            if callable(cleanup_callback):
                 cleanup_callback(user_id)
-            except Exception:
-                app.logger.exception(
-                    "Could not reset personalized alert state."
-                )
 
-        if monitoring_session_id is not None:
-            try:
-                # None preserves the alert count already saved
-                # by save_drowsiness_event().
-                finish_monitoring_session(
-                    monitoring_session_id,
-                    drowsiness_detector.TOTAL_BLINKS - initial_blinks,
-                    drowsiness_detector.TOTAL_YAWNS - initial_yawns,
-                    None,
-                    user_id
-                )
+            drowsiness_detector.reset_detection_counters()
 
-                app.logger.info(
-                    "Monitoring session completed: %s",
+            # Create a new PostgreSQL monitoring session.
+            monitoring_session_id = start_monitoring_session(
+                user_id,
+                driver_name
+            )
+
+            if not monitoring_session_id:
+                return jsonify({
+                    "error": "Could not start monitoring session."
+                }), 500
+
+            with SESSION_LOCK:
+                ACTIVE_SESSIONS[user_id] = monitoring_session_id
+                ACTIVE_CAMERA_USER_ID = user_id
+
+            SESSION_BASELINES[monitoring_session_id] = {
+                "blinks": drowsiness_detector.TOTAL_BLINKS,
+                "yawns": drowsiness_detector.TOTAL_YAWNS
+            }
+
+            app.logger.info(
+                "Browser monitoring started. Session ID: %s",
+                monitoring_session_id
+            )
+
+            return jsonify({
+                "success": True,
+                "session_id": monitoring_session_id,
+                "message": "Monitoring started successfully."
+            })
+
+        except Exception:
+            app.logger.exception(
+                "Could not start browser monitoring."
+            )
+
+            if monitoring_session_id is not None:
+                cleanup_monitoring_session(
+                    user_id,
                     monitoring_session_id
                 )
 
-            except Exception:
-                app.logger.exception(
-                    "Could not finish monitoring session."
-                )
-
-            with SESSION_LOCK:
-                if (
-                    ACTIVE_SESSIONS.get(user_id)
-                    == monitoring_session_id
-                ):
-                    ACTIVE_SESSIONS.pop(
-                        user_id,
-                        None
-                    )
-
-        drowsiness_detector.stop_alarm()
+            return jsonify({
+                "error": "Failed to start monitoring."
+            }), 500
 
 
 # ============================================================
-# VIDEO STREAM ROUTE
+# PROCESS BROWSER CAMERA FRAMES
 # ============================================================
 
-@app.route("/video")
-def video():
+@app.route("/api/monitoring/frame", methods=["POST"])
+def process_browser_frame():
 
     if "user_id" not in session:
-        return "Unauthorized", 401
+        return jsonify({"error": "Unauthorized"}), 401
 
     user_id = session["user_id"]
-    driver_name = session.get("driver_name", "Unknown Driver")
 
-    # Prevent duplicate monitoring sessions for the same user.
-    if get_active_monitoring_session_id(user_id):
+    monitoring_session_id = get_active_monitoring_session_id(
+        user_id
+    )
+
+    if not monitoring_session_id:
         return jsonify({
-            "error": "A monitoring session is already active."
+            "error": "No active monitoring session."
         }), 409
 
-    return Response(
-        stream_with_context(
-            generate_frames(user_id, driver_name)
-        ),
-        mimetype="multipart/x-mixed-replace; boundary=frame"
-    )
+    with SESSION_LOCK:
+        if ACTIVE_CAMERA_USER_ID != user_id:
+            return jsonify({
+                "error": "Camera session is not active."
+            }), 409
+
+    frame_bytes = request.get_data()
+
+    if not frame_bytes:
+        return jsonify({
+            "error": "No camera frame received."
+        }), 400
+
+    if len(frame_bytes) > 2 * 1024 * 1024:
+        return jsonify({
+            "error": "Camera frame is too large."
+        }), 413
+
+    try:
+        image_array = np.frombuffer(
+            frame_bytes,
+            dtype=np.uint8
+        )
+
+        frame = cv2.imdecode(
+            image_array,
+            cv2.IMREAD_COLOR
+        )
+
+        if frame is None:
+            return jsonify({
+                "error": "Invalid camera frame."
+            }), 400
+
+        with FRAME_PROCESS_LOCK:
+
+            # Verify the session is still active.
+            if (
+                get_active_monitoring_session_id(user_id)
+                != monitoring_session_id
+            ):
+                return jsonify({
+                    "error": "Monitoring session has ended."
+                }), 409
+
+            # Uses enhanced_process_frame from run_personalized.py
+            # when the application is started through that module.
+            processed_frame = drowsiness_detector.process_frame(
+                frame
+            )
+
+            success, encoded_frame = cv2.imencode(
+                ".jpg",
+                processed_frame
+            )
+
+            if not success:
+                return jsonify({
+                    "error": "Could not encode processed frame."
+                }), 500
+
+            return Response(
+                encoded_frame.tobytes(),
+                mimetype="image/jpeg",
+                headers={
+                    "Cache-Control": "no-store"
+                }
+            )
+
+    except Exception:
+        app.logger.exception(
+            "Browser camera frame processing failed."
+        )
+
+        return jsonify({
+            "error": "Frame processing failed."
+        }), 500
+
+
+# ============================================================
+# STOP MONITORING
+# ============================================================
+
+@app.route("/api/monitoring/stop", methods=["POST"])
+def stop_browser_monitoring():
+
+    if "user_id" not in session:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    user_id = session["user_id"]
+
+    with FRAME_PROCESS_LOCK:
+
+        monitoring_session_id = (
+            get_active_monitoring_session_id(user_id)
+        )
+
+        if not monitoring_session_id:
+            return jsonify({
+                "success": True,
+                "message": "No active monitoring session."
+            })
+
+        cleanup_monitoring_session(
+            user_id,
+            monitoring_session_id
+        )
+
+        drowsiness_detector.reset_detection_counters()
+
+        return jsonify({
+            "success": True,
+            "message": "Monitoring stopped successfully."
+        })
+
+
+
+
 
 
 # ============================================================

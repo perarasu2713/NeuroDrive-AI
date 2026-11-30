@@ -75,13 +75,48 @@
           <div class="camera-corner corner-tr"></div>
           <div class="camera-corner corner-bl"></div>
           <div class="camera-corner corner-br"></div>
-          <img src="{{ url_for('video') }}" alt="Live driver monitoring camera feed">
+          <video
+            id="cameraVideo"
+            autoplay
+            playsinline
+            muted
+          ></video>
+
+          <img
+            id="processedFrame"
+            alt="AI processed camera feed"
+            style="display: none;"
+          >
           <div class="video-overlay"><span>CAM 01</span><span>AI VISION ACTIVE</span></div>
         </div>
         <div class="camera-caption">
           <span><i class="fa-solid fa-shield-halved"></i> Face mesh analysis active</span>
           <span>REAL-TIME PROCESSING</span>
         </div>
+        <div class="camera-controls">
+  <button
+    type="button"
+    id="startMonitoringBtn"
+    class="camera-btn start-btn"
+  >
+    <i class="fa-solid fa-play"></i>
+    START MONITORING
+  </button>
+
+  <button
+    type="button"
+    id="stopMonitoringBtn"
+    class="camera-btn stop-btn"
+    disabled
+  >
+    <i class="fa-solid fa-stop"></i>
+    STOP MONITORING
+  </button>
+
+  <span id="cameraStatus" class="camera-status">
+    CAMERA OFFLINE
+  </span>
+</div>
       </article>
 
       <article class="panel safety-panel">

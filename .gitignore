@@ -50,3 +50,17 @@ face_labels.json
 # Optional unused face recognition scripts
 personalized_alert.py
 train_faces.py
+
+# Cloud deployment backup files
+*_before_cloud.py
+*_before_cloud.html
+*_before_cloud.js
+*_before_cloud.css
+
+# Migration utility
+migrate_sqlite_to_postgres.py
+
+# Environment secrets
+.env
+.env.*
+!.env.example

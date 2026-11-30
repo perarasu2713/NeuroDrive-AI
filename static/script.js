@@ -1492,3 +1492,354 @@ if ($("contactsList")) {
     clearInterval(historyRefreshTimer);
   });
 }
+
+/* ============================================================
+   BROWSER WEBCAM + AI FRAME PROCESSING
+============================================================ */
+
+(() => {
+  const video = document.getElementById("cameraVideo");
+  const processedFrame = document.getElementById("processedFrame");
+
+  const startBtn = document.getElementById("startMonitoringBtn");
+  const stopBtn = document.getElementById("stopMonitoringBtn");
+  const cameraStatus = document.getElementById("cameraStatus");
+
+  if (!video || !startBtn || !stopBtn || !cameraStatus) {
+    return;
+  }
+
+  let cameraStream = null;
+  let monitoring = false;
+  let processingLoop = false;
+  let previousFrameURL = null;
+
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+
+  canvas.width = 640;
+  canvas.height = 480;
+
+  function updateCameraStatus(message, type = "") {
+    cameraStatus.textContent = message;
+    cameraStatus.className = "camera-status " + type;
+  }
+
+  function releaseCamera() {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(track => track.stop());
+      cameraStream = null;
+    }
+
+    video.srcObject = null;
+
+    if (previousFrameURL) {
+      URL.revokeObjectURL(previousFrameURL);
+      previousFrameURL = null;
+    }
+
+    processedFrame.removeAttribute("src");
+    processedFrame.style.display = "none";
+    video.style.display = "block";
+  }
+
+  async function sendCameraFrame() {
+    if (!monitoring || !cameraStream) {
+      processingLoop = false;
+      return;
+    }
+
+    try {
+      if (video.readyState < 2) {
+        setTimeout(sendCameraFrame, 100);
+        return;
+      }
+
+      context.drawImage(
+        video,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
+
+      const frameBlob = await new Promise(resolve => {
+        canvas.toBlob(resolve, "image/jpeg", 0.75);
+      });
+
+      if (!frameBlob || !monitoring) {
+        return;
+      }
+
+      const response = await fetch("/api/monitoring/frame", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "image/jpeg"
+        },
+        body: frameBlob
+      });
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || "Frame processing failed.");
+      }
+
+      const processedBlob = await response.blob();
+
+      if (!monitoring) {
+        return;
+      }
+
+      const newFrameURL = URL.createObjectURL(processedBlob);
+
+      if (previousFrameURL) {
+        URL.revokeObjectURL(previousFrameURL);
+      }
+
+      previousFrameURL = newFrameURL;
+      processedFrame.src = newFrameURL;
+
+      processedFrame.style.display = "block";
+      video.style.display = "none";
+
+    } catch (error) {
+      console.error("Camera processing:", error);
+
+      if (monitoring) {
+        updateCameraStatus("PROCESSING ERROR", "error");
+        await stopMonitoring();
+        return;
+      }
+    }
+
+    if (monitoring) {
+      setTimeout(sendCameraFrame, 100);
+    } else {
+      processingLoop = false;
+    }
+  }
+
+  async function startMonitoring() {
+    if (monitoring || startBtn.disabled) {
+      return;
+    }
+
+    startBtn.disabled = true;
+    updateCameraStatus("REQUESTING CAMERA...");
+
+    try {
+      // Access the user's browser webcam.
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          facingMode: "user"
+        },
+        audio: false
+      });
+
+      video.srcObject = cameraStream;
+      await video.play();
+
+      updateCameraStatus("STARTING AI ENGINE...");
+
+      // Create a monitoring session in Flask / Neon.
+      const response = await fetch("/api/monitoring/start", {
+        method: "POST",
+        credentials: "same-origin"
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not start monitoring.");
+      }
+
+      monitoring = true;
+      processingLoop = true;
+
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+
+      updateCameraStatus("AI MONITORING ACTIVE", "active");
+
+      sendCameraFrame();
+
+    } catch (error) {
+      console.error("Monitoring start:", error);
+
+      monitoring = false;
+      processingLoop = false;
+
+      releaseCamera();
+
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+
+      updateCameraStatus(error.message, "error");
+      alert(error.message);
+    }
+  }
+
+  async function stopMonitoring() {
+    if (!monitoring && !cameraStream) {
+      return;
+    }
+
+    monitoring = false;
+    processingLoop = false;
+
+    stopBtn.disabled = true;
+    updateCameraStatus("STOPPING MONITORING...");
+
+    releaseCamera();
+
+    try {
+      const response = await fetch("/api/monitoring/stop", {
+        method: "POST",
+        credentials: "same-origin"
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not stop monitoring.");
+      }
+
+      updateCameraStatus("CAMERA OFFLINE");
+
+    } catch (error) {
+      console.error("Monitoring stop:", error);
+      updateCameraStatus("STOP ERROR", "error");
+    }
+
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+  }
+
+  startBtn.addEventListener("click", startMonitoring);
+  stopBtn.addEventListener("click", stopMonitoring);
+
+  window.addEventListener("beforeunload", () => {
+    monitoring = false;
+
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(track => track.stop());
+    }
+
+    if (previousFrameURL) {
+      URL.revokeObjectURL(previousFrameURL);
+    }
+  });
+
+})();
+
+/* ============================================================
+   PERSONALIZED BROWSER VOICE ALERT
+============================================================ */
+
+(() => {
+  const startBtn = document.getElementById("startMonitoringBtn");
+  const stopBtn = document.getElementById("stopMonitoringBtn");
+
+  if (!startBtn || !stopBtn) return;
+
+  let lastRevision = -1;
+  let voiceTimer = null;
+  let speaking = false;
+
+  function speakWarning(driverName) {
+    if (!("speechSynthesis" in window)) {
+      console.warn("Browser speech synthesis is unavailable.");
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+
+    const message = new SpeechSynthesisUtterance(
+      `Wake up ${driverName}. You are feeling drowsy. Please stay alert.`
+    );
+
+    message.lang = "en-US";
+    message.rate = 0.95;
+    message.pitch = 1.0;
+    message.volume = 1.0;
+
+    speaking = true;
+
+    message.onend = () => {
+      speaking = false;
+    };
+
+    message.onerror = () => {
+      speaking = false;
+    };
+
+    window.speechSynthesis.speak(message);
+  }
+
+  function stopWarning() {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+
+    speaking = false;
+  }
+
+  async function checkVoiceAlert() {
+    if (stopBtn.disabled) {
+      if (speaking) stopWarning();
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        "/api/monitoring/voice-alert",
+        { credentials: "same-origin" }
+      );
+
+      if (!response.ok) return;
+
+      const data = await response.json();
+
+      if (data.revision === lastRevision) return;
+
+      lastRevision = data.revision;
+
+      if (data.active) {
+        speakWarning(data.driver_name || "Driver");
+      } else {
+        stopWarning();
+      }
+
+    } catch (error) {
+      console.error("Voice alert polling:", error);
+    }
+  }
+
+  function startVoicePolling() {
+    if (voiceTimer) return;
+
+    lastRevision = -1;
+    checkVoiceAlert();
+
+    voiceTimer = setInterval(checkVoiceAlert, 300);
+  }
+
+  function stopVoicePolling() {
+    if (voiceTimer) {
+      clearInterval(voiceTimer);
+      voiceTimer = null;
+    }
+
+    stopWarning();
+    lastRevision = -1;
+  }
+
+  startBtn.addEventListener("click", startVoicePolling);
+  stopBtn.addEventListener("click", stopVoicePolling);
+
+  window.addEventListener("beforeunload", stopVoicePolling);
+
+})();

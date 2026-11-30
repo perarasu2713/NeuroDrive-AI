@@ -2,6 +2,7 @@
 import logging
 import threading
 import time
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 import cv2
@@ -27,6 +28,11 @@ from notification_service import send_drowsiness_alert
 
 DROWSY_DURATION = 1.0
 
+# Use browser speech in cloud deployments.
+BROWSER_VOICE_ALERTS = (
+    os.getenv("BROWSER_VOICE_ALERTS", "false").lower() == "true"
+)
+
 # Keep this at 20 for the dashboard /stats endpoint.
 # The actual personalized alert uses DROWSY_DURATION.
 drowsiness_detector.DROWSY_FRAME_THRESHOLD = 20
@@ -50,6 +56,10 @@ alert_active = False
 
 active_user_id = None
 active_session_id = None
+# Browser-based personalized voice alert state
+browser_alert_active = False
+browser_alert_revision = 0
+browser_alert_driver_name = "Driver"
 
 
 # ============================================================
@@ -144,6 +154,9 @@ def reset_personalized_alert_state(user_id=None):
     global alert_active
     global active_user_id
     global active_session_id
+    global browser_alert_active
+    global browser_alert_revision
+    global browser_alert_driver_name
 
     with state_lock:
 
@@ -158,6 +171,11 @@ def reset_personalized_alert_state(user_id=None):
         alert_active = False
         active_user_id = None
         active_session_id = None
+
+# Stop any active browser voice warning.
+        browser_alert_active = False
+        browser_alert_revision += 1
+        browser_alert_driver_name = "Driver"
 
     # Stop both audio systems.
     stop_warning()
@@ -210,6 +228,9 @@ def enhanced_process_frame(frame):
     global alert_active
     global active_user_id
     global active_session_id
+    global browser_alert_active
+    global browser_alert_revision
+    global browser_alert_driver_name
 
     # First perform face and eye detection.
     processed_frame = original_process_frame(frame)
@@ -304,8 +325,10 @@ def enhanced_process_frame(frame):
     # --------------------------------------------------------
 
     if session_changed:
+     if not BROWSER_VOICE_ALERTS:
         stop_warning()
-        drowsiness_detector.stop_alarm()
+
+    drowsiness_detector.stop_alarm()
 
     # --------------------------------------------------------
     # DRAW ALERT ONLY WHILE EYES REMAIN CLOSED
@@ -321,6 +344,10 @@ def enhanced_process_frame(frame):
     # --------------------------------------------------------
 
     if should_trigger:
+            # Notify the browser to start personalized voice alert.
+        browser_alert_active = True
+        browser_alert_revision += 1
+        browser_alert_driver_name = driver_name
 
         logger.warning(
             "DROWSINESS DETECTED: %s",
@@ -332,7 +359,8 @@ def enhanced_process_frame(frame):
             drowsiness_detector.start_alarm()
 
         # Start personalized voice warning.
-        speak_warning(driver_name)
+        if not BROWSER_VOICE_ALERTS:
+            speak_warning(driver_name)
 
         # Capture the current saved GPS location.
         location_data = get_location_data(user_id)
@@ -373,17 +401,42 @@ def enhanced_process_frame(frame):
     # --------------------------------------------------------
 
     if should_stop:
+        # Notify the browser to stop personalized voice alert.
+        browser_alert_active = False
+        browser_alert_revision += 1
 
-        # The alert overlay is already omitted from this frame.
-        # Stop voice and alarm without waiting for speech to finish.
-        stop_warning()
+        # Stop server-side voice only in local voice mode.
+        if not BROWSER_VOICE_ALERTS:
+            stop_warning()
+
         drowsiness_detector.stop_alarm()
 
         logger.info(
             "Eyes opened. Voice and alert stopped."
-        )
+        )    
 
-    return processed_frame
+        return processed_frame
+
+
+# ============================================================
+# BROWSER VOICE ALERT API CALLBACK
+# ============================================================
+
+def get_browser_alert_state(user_id):
+    with state_lock:
+        if active_user_id != user_id:
+            return {
+                "active": False,
+                "revision": browser_alert_revision,
+                "driver_name": "Driver"
+            }
+
+        return {
+            "active": browser_alert_active,
+            "revision": browser_alert_revision,
+            "driver_name": browser_alert_driver_name
+        }
+
 
 
 # ============================================================
@@ -393,9 +446,19 @@ def enhanced_process_frame(frame):
 drowsiness_detector.process_frame = enhanced_process_frame
 
 # app.py calls this callback when the camera stream ends.
+existing_app.get_browser_alert_state = (
+    get_browser_alert_state
+)
 existing_app.reset_personalized_alert_state = (
     reset_personalized_alert_state
 )
+
+
+# ============================================================
+# GUNICORN APPLICATION ENTRY POINT
+# ============================================================
+
+app = existing_app.app
 
 
 # ============================================================
