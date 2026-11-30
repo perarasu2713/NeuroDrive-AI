@@ -416,6 +416,8 @@ def enhanced_process_frame(frame):
         )    
 
         return processed_frame
+        # Always return the processed camera frame.
+    return processed_frame
 
 
 # ============================================================
