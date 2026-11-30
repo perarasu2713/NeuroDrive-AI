@@ -5,6 +5,10 @@ import math
 import io
 import threading
 import logging
+import hmac
+
+
+from telegram_link_bot import process_update
 
 from urllib.parse import quote
 
@@ -72,6 +76,35 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 logging.basicConfig(level=logging.INFO)
+
+# ============================================================
+# TELEGRAM WEBHOOK
+# ============================================================
+
+@app.route("/telegram/webhook", methods=["POST"])
+def telegram_webhook():
+    expected_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
+    received_secret = request.headers.get(
+        "X-Telegram-Bot-Api-Secret-Token", ""
+    )
+
+    if not expected_secret or not hmac.compare_digest(
+        received_secret, expected_secret
+    ):
+        return jsonify({"error": "Unauthorized"}), 403
+
+    update = request.get_json(silent=True)
+
+    if not update:
+        return jsonify({"error": "Invalid update"}), 400
+
+    try:
+        process_update(update)
+        return jsonify({"ok": True}), 200
+
+    except Exception:
+        app.logger.exception("Telegram webhook processing failed")
+        return jsonify({"error": "Processing failed"}), 500
 
 # Initialize database and apply migrations.
 init_db()
