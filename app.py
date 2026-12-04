@@ -4,6 +4,7 @@ import csv
 import math
 import io
 import threading
+import time
 import logging
 import hmac
 
@@ -109,21 +110,23 @@ def telegram_webhook():
 # Initialize database and apply migrations.
 init_db()
 
-# Reset detection values when the application starts.
-drowsiness_detector.reset_detection_counters()
 
 
 # ============================================================
 # MONITORING SESSION STATE
 # ============================================================
 
-ACTIVE_SESSIONS = {}
-SESSION_LOCK = threading.Lock()
+# Every logged-in driver has an independent monitoring session and
+# an independent detector state. Nothing here is shared between users.
+ACTIVE_SESSIONS = {}      # user_id -> monitoring_session_id
+USER_STATES = {}          # user_id -> drowsiness_detector.DetectorState
+USER_SOUND_ON = {}        # user_id -> sound preference
+LAST_SUMMARY = {}         # user_id -> last finished trip summary
+SESSION_LOCK = threading.RLock()
 
-# Browser camera processing state
-FRAME_PROCESS_LOCK = threading.Lock()
-SESSION_BASELINES = {}
-ACTIVE_CAMERA_USER_ID = None
+# A session with no camera frame for this long is closed automatically
+# (browser tab closed, network lost, phone locked, ...).
+SESSION_IDLE_TIMEOUT_SECONDS = 45
 
 
 def get_active_monitoring_session_id(user_id):
@@ -284,16 +287,25 @@ def stats():
     if "user_id" not in session:
         return jsonify({"error": "Unauthorized"}), 401
 
+    with SESSION_LOCK:
+        state = USER_STATES.get(session["user_id"])
+
+    if state is None:
+        blinks, yawns, counter = 0, 0, 0
+    else:
+        blinks = state.total_blinks
+        yawns = state.total_yawns
+        counter = state.counter
+
     status = (
         "DROWSY"
-        if drowsiness_detector.COUNTER >=
-        drowsiness_detector.DROWSY_FRAME_THRESHOLD
+        if counter >= drowsiness_detector.DROWSY_FRAME_THRESHOLD
         else "AWAKE"
     )
 
     return jsonify({
-        "blinks": drowsiness_detector.TOTAL_BLINKS,
-        "yawns": drowsiness_detector.TOTAL_YAWNS,
+        "blinks": blinks,
+        "yawns": yawns,
         "status": status,
         "driver": session.get("driver_name")
     })
@@ -347,15 +359,19 @@ def toggle_sound():
     if "user_id" not in session:
         return jsonify({"error": "Unauthorized"}), 401
 
-    drowsiness_detector.SOUND_ON = (
-        not drowsiness_detector.SOUND_ON
-    )
+    user_id = session["user_id"]
 
-    if not drowsiness_detector.SOUND_ON:
-        drowsiness_detector.stop_alarm()
+    with SESSION_LOCK:
+        new_value = not USER_SOUND_ON.get(user_id, True)
+        USER_SOUND_ON[user_id] = new_value
+
+        state = USER_STATES.get(user_id)
+
+        if state is not None:
+            state.sound_on = new_value
 
     return jsonify({
-        "sound": drowsiness_detector.SOUND_ON
+        "sound": new_value
     })
 
 
@@ -369,33 +385,19 @@ def graph_data():
     if "user_id" not in session:
         return jsonify({"error": "Unauthorized"}), 401
 
-    times = []
-    ears = []
+    with SESSION_LOCK:
+        state = USER_STATES.get(session["user_id"])
 
-    try:
-        with open(
-            drowsiness_detector.CSV_FILE_PATH,
-            "r",
-            newline="",
-            encoding="utf-8"
-        ) as file:
-
-            reader = csv.DictReader(file)
-
-            for row in reader:
-                times.append(float(row["Time"]))
-                ears.append(float(row["EAR"]))
-
-    except (
-        FileNotFoundError,
-        KeyError,
-        ValueError,
-        TypeError
-    ):
+    if state is None:
         return jsonify({
             "time": [],
             "ear": []
         })
+
+    samples = list(state.graph)
+
+    times = [sample[0] for sample in samples]
+    ears = [sample[1] for sample in samples]
 
     return jsonify({
         "time": times,
@@ -918,14 +920,24 @@ def export_session_history_csv():
 # ============================================================
 
 def cleanup_monitoring_session(user_id, monitoring_session_id):
-    """Finish a monitoring session and reset personalized alerts."""
+    """Finish one user's monitoring session and reset that user's alerts."""
 
-    global ACTIVE_CAMERA_USER_ID
+    # Claim the session atomically so stop / idle-cleanup cannot both run.
+    with SESSION_LOCK:
+        if ACTIVE_SESSIONS.get(user_id) != monitoring_session_id:
+            return
 
-    baseline = SESSION_BASELINES.pop(
-        monitoring_session_id,
-        {"blinks": 0, "yawns": 0}
-    )
+        ACTIVE_SESSIONS.pop(user_id, None)
+        state = USER_STATES.pop(user_id, None)
+
+    total_blinks = state.total_blinks if state else 0
+    total_yawns = state.total_yawns if state else 0
+
+    if state is not None:
+        try:
+            LAST_SUMMARY[user_id] = drowsiness_detector.build_summary(state)
+        except Exception:
+            app.logger.exception("Could not build trip summary.")
 
     cleanup_callback = globals().get(
         "reset_personalized_alert_state"
@@ -942,8 +954,8 @@ def cleanup_monitoring_session(user_id, monitoring_session_id):
     try:
         finish_monitoring_session(
             monitoring_session_id,
-            drowsiness_detector.TOTAL_BLINKS - baseline["blinks"],
-            drowsiness_detector.TOTAL_YAWNS - baseline["yawns"],
+            total_blinks,
+            total_yawns,
             None,
             user_id
         )
@@ -958,14 +970,48 @@ def cleanup_monitoring_session(user_id, monitoring_session_id):
             "Could not finish monitoring session."
         )
 
-    with SESSION_LOCK:
-        if ACTIVE_SESSIONS.get(user_id) == monitoring_session_id:
-            ACTIVE_SESSIONS.pop(user_id, None)
+    # Release this user's face tracker.
+    if state is not None:
+        state.close()
 
-        if ACTIVE_CAMERA_USER_ID == user_id:
-            ACTIVE_CAMERA_USER_ID = None
 
-    drowsiness_detector.stop_alarm()
+# ============================================================
+# AUTOMATIC CLEANUP OF ABANDONED SESSIONS
+# ============================================================
+
+def _idle_session_reaper():
+    while True:
+        time.sleep(15)
+
+        try:
+            now = time.monotonic()
+            stale = []
+
+            with SESSION_LOCK:
+                for user_id, state in list(USER_STATES.items()):
+                    if now - state.last_seen > SESSION_IDLE_TIMEOUT_SECONDS:
+                        session_id = ACTIVE_SESSIONS.get(user_id)
+
+                        if session_id:
+                            stale.append((user_id, session_id))
+
+            for user_id, session_id in stale:
+                app.logger.info(
+                    "Closing idle monitoring session %s (user %s).",
+                    session_id,
+                    user_id
+                )
+                cleanup_monitoring_session(user_id, session_id)
+
+        except Exception:
+            app.logger.exception("Idle session cleanup failed.")
+
+
+threading.Thread(
+    target=_idle_session_reaper,
+    name="IdleSessionReaper",
+    daemon=True
+).start()
 
 
 # ============================================================
@@ -974,8 +1020,6 @@ def cleanup_monitoring_session(user_id, monitoring_session_id):
 
 @app.route("/api/monitoring/start", methods=["POST"])
 def start_browser_monitoring():
-
-    global ACTIVE_CAMERA_USER_ID
 
     if "user_id" not in session:
         return jsonify({"error": "Unauthorized"}), 401
@@ -986,72 +1030,75 @@ def start_browser_monitoring():
         "Unknown Driver"
     )
 
-    with FRAME_PROCESS_LOCK:
+    LAST_SUMMARY.pop(user_id, None)
+
+    # If this same driver still has an old session (closed tab,
+    # second device, refresh), close it and start a fresh one.
+    # Other drivers are never affected.
+    with SESSION_LOCK:
+        previous_session_id = ACTIVE_SESSIONS.get(user_id)
+
+    if previous_session_id:
+        cleanup_monitoring_session(user_id, previous_session_id)
+
+    monitoring_session_id = None
+
+    try:
+        cleanup_callback = globals().get(
+            "reset_personalized_alert_state"
+        )
+
+        if callable(cleanup_callback):
+            cleanup_callback(user_id)
+
+        monitoring_session_id = start_monitoring_session(
+            user_id,
+            driver_name
+        )
+
+        if not monitoring_session_id:
+            return jsonify({
+                "error": "Could not start monitoring session."
+            }), 500
 
         with SESSION_LOCK:
-            if ACTIVE_CAMERA_USER_ID is not None:
-                return jsonify({
-                    "error": "Another monitoring session is already active."
-                }), 409
-
-        monitoring_session_id = None
-
-        try:
-            # Reset old detection and personalized alert state.
-            cleanup_callback = globals().get(
-                "reset_personalized_alert_state"
+            state = drowsiness_detector.create_state(
+                user_id=user_id,
+                sound_on=USER_SOUND_ON.get(user_id, True)
             )
 
-            if callable(cleanup_callback):
-                cleanup_callback(user_id)
+            USER_STATES[user_id] = state
+            ACTIVE_SESSIONS[user_id] = monitoring_session_id
 
-            drowsiness_detector.reset_detection_counters()
+        app.logger.info(
+            "Browser monitoring started. User: %s, Session ID: %s",
+            user_id,
+            monitoring_session_id
+        )
 
-            # Create a new PostgreSQL monitoring session.
-            monitoring_session_id = start_monitoring_session(
-                user_id,
-                driver_name
-            )
+        return jsonify({
+            "success": True,
+            "session_id": monitoring_session_id,
+            "message": "Monitoring started successfully."
+        })
 
-            if not monitoring_session_id:
-                return jsonify({
-                    "error": "Could not start monitoring session."
-                }), 500
+    except Exception:
+        app.logger.exception(
+            "Could not start browser monitoring."
+        )
 
+        if monitoring_session_id is not None:
             with SESSION_LOCK:
-                ACTIVE_SESSIONS[user_id] = monitoring_session_id
-                ACTIVE_CAMERA_USER_ID = user_id
+                ACTIVE_SESSIONS.setdefault(user_id, monitoring_session_id)
 
-            SESSION_BASELINES[monitoring_session_id] = {
-                "blinks": drowsiness_detector.TOTAL_BLINKS,
-                "yawns": drowsiness_detector.TOTAL_YAWNS
-            }
-
-            app.logger.info(
-                "Browser monitoring started. Session ID: %s",
+            cleanup_monitoring_session(
+                user_id,
                 monitoring_session_id
             )
 
-            return jsonify({
-                "success": True,
-                "session_id": monitoring_session_id,
-                "message": "Monitoring started successfully."
-            })
-
-        except Exception:
-            app.logger.exception(
-                "Could not start browser monitoring."
-            )
-
-            if monitoring_session_id is not None:
-                cleanup_monitoring_session(
-                    user_id,
-                    monitoring_session_id
-                )
-
-            return jsonify({
-                "error": "Failed to start monitoring."
-            }), 500
+        return jsonify({
+            "error": "Failed to start monitoring."
+        }), 500
 
 
 # ============================================================
@@ -1066,20 +1113,16 @@ def process_browser_frame():
 
     user_id = session["user_id"]
 
-    monitoring_session_id = get_active_monitoring_session_id(
-        user_id
-    )
+    with SESSION_LOCK:
+        monitoring_session_id = ACTIVE_SESSIONS.get(user_id)
+        state = USER_STATES.get(user_id)
 
-    if not monitoring_session_id:
+    if not monitoring_session_id or state is None:
         return jsonify({
             "error": "No active monitoring session."
         }), 409
 
-    with SESSION_LOCK:
-        if ACTIVE_CAMERA_USER_ID != user_id:
-            return jsonify({
-                "error": "Camera session is not active."
-            }), 409
+    state.touch()
 
     frame_bytes = request.get_data()
 
@@ -1109,40 +1152,35 @@ def process_browser_frame():
                 "error": "Invalid camera frame."
             }), 400
 
-        with FRAME_PROCESS_LOCK:
+        # Only this user's frames are serialized (inside their own
+        # state lock). Other drivers are processed in parallel.
+        if get_active_monitoring_session_id(user_id) != monitoring_session_id:
+            return jsonify({
+                "error": "Monitoring session has ended."
+            }), 409
 
-            # Verify the session is still active.
-            if (
-                get_active_monitoring_session_id(user_id)
-                != monitoring_session_id
-            ):
-                return jsonify({
-                    "error": "Monitoring session has ended."
-                }), 409
+        processed_frame = drowsiness_detector.process_frame(
+            frame,
+            state
+        )
 
-            # Uses enhanced_process_frame from run_personalized.py
-            # when the application is started through that module.
-            processed_frame = drowsiness_detector.process_frame(
-                frame
-            )
+        success, encoded_frame = cv2.imencode(
+            ".jpg",
+            processed_frame
+        )
 
-            success, encoded_frame = cv2.imencode(
-                ".jpg",
-                processed_frame
-            )
+        if not success:
+            return jsonify({
+                "error": "Could not encode processed frame."
+            }), 500
 
-            if not success:
-                return jsonify({
-                    "error": "Could not encode processed frame."
-                }), 500
-
-            return Response(
-                encoded_frame.tobytes(),
-                mimetype="image/jpeg",
-                headers={
-                    "Cache-Control": "no-store"
-                }
-            )
+        return Response(
+            encoded_frame.tobytes(),
+            mimetype="image/jpeg",
+            headers={
+                "Cache-Control": "no-store"
+            }
+        )
 
     except Exception:
         app.logger.exception(
@@ -1166,33 +1204,68 @@ def stop_browser_monitoring():
 
     user_id = session["user_id"]
 
-    with FRAME_PROCESS_LOCK:
+    monitoring_session_id = get_active_monitoring_session_id(user_id)
 
-        monitoring_session_id = (
-            get_active_monitoring_session_id(user_id)
-        )
-
-        if not monitoring_session_id:
-            return jsonify({
-                "success": True,
-                "message": "No active monitoring session."
-            })
-
-        cleanup_monitoring_session(
-            user_id,
-            monitoring_session_id
-        )
-
-        drowsiness_detector.reset_detection_counters()
-
+    if not monitoring_session_id:
         return jsonify({
             "success": True,
-            "message": "Monitoring stopped successfully."
+            "message": "No active monitoring session."
         })
 
+    cleanup_monitoring_session(
+        user_id,
+        monitoring_session_id
+    )
+
+    return jsonify({
+        "success": True,
+        "message": "Monitoring stopped successfully.",
+        "summary": LAST_SUMMARY.get(user_id)
+    })
 
 
+# ============================================================
+# FATIGUE INTELLIGENCE API
+# ============================================================
 
+@app.route("/api/monitoring/insights", methods=["GET"])
+def monitoring_insights():
+
+    if "user_id" not in session:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    user_id = session["user_id"]
+
+    with SESSION_LOCK:
+        state = USER_STATES.get(user_id)
+
+    if state is None:
+        return jsonify({
+            "active": False,
+            "summary": LAST_SUMMARY.get(user_id)
+        })
+
+    data = drowsiness_detector.compute_insights(state)
+    data["active"] = True
+
+    return jsonify(data)
+
+
+@app.route("/api/monitoring/break-ack", methods=["POST"])
+def acknowledge_driver_break():
+
+    if "user_id" not in session:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    with SESSION_LOCK:
+        state = USER_STATES.get(session["user_id"])
+
+    if state is None:
+        return jsonify({"error": "No active monitoring session."}), 409
+
+    drowsiness_detector.acknowledge_break(state)
+
+    return jsonify({"success": True})
 
 
 # ============================================================

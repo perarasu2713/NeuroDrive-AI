@@ -1,4 +1,3 @@
-
 import logging
 import threading
 import time
@@ -38,7 +37,7 @@ BROWSER_VOICE_ALERTS = (
 drowsiness_detector.DROWSY_FRAME_THRESHOLD = 20
 
 notification_executor = ThreadPoolExecutor(
-    max_workers=3,
+    max_workers=6,
     thread_name_prefix="EmergencyNotification"
 )
 
@@ -49,24 +48,44 @@ logging.basicConfig(
 
 logger = logging.getLogger("NextGenDriveMonitor")
 
+
+# ============================================================
+# PER-USER ALERT STATE
+# Every logged-in driver has an independent entry.
+# ============================================================
+
 state_lock = threading.RLock()
 
-closed_since = None
-alert_active = False
+USER_ALERTS = {}
 
-active_user_id = None
-active_session_id = None
-# Browser-based personalized voice alert state
-browser_alert_active = False
-browser_alert_revision = 0
-browser_alert_driver_name = "Driver"
+
+def _new_alert_entry():
+    return {
+        "closed_since": None,
+        "alert_active": False,
+        "session_id": None,
+        "browser_alert_active": False,
+        "browser_alert_revision": 0,
+        "browser_alert_driver_name": "Driver",
+    }
+
+
+def _get_entry(user_id):
+    # Caller must hold state_lock.
+    entry = USER_ALERTS.get(user_id)
+
+    if entry is None:
+        entry = _new_alert_entry()
+        USER_ALERTS[user_id] = entry
+
+    return entry
 
 
 # ============================================================
 # WRAP THE REAL CAMERA PROCESSOR
 # ============================================================
 
-# app.py calls drowsiness_detector.process_frame(frame).
+# app.py calls drowsiness_detector.process_frame(frame, state).
 original_process_frame = drowsiness_detector.process_frame
 
 
@@ -99,9 +118,7 @@ def get_location_data(user_id):
         }
 
     except Exception:
-        logger.exception(
-            "Could not retrieve GPS location."
-        )
+        logger.exception("Could not retrieve GPS location.")
         return None
 
 
@@ -116,7 +133,6 @@ def send_emergency_notifications(
     location_data
 ):
     try:
-        # Get the latest linked Telegram contacts.
         contacts = [
             dict(contact)
             for contact in get_linked_emergency_contacts(user_id)
@@ -128,11 +144,7 @@ def send_emergency_notifications(
             location=location_data
         )
 
-        update_alert_delivery(
-            alert_id,
-            results,
-            user_id
-        )
+        update_alert_delivery(alert_id, results, user_id)
 
         logger.info(
             "Notification delivery results saved for alert %s.",
@@ -140,49 +152,40 @@ def send_emergency_notifications(
         )
 
     except Exception:
-        logger.exception(
-            "Emergency notification processing failed."
-        )
+        logger.exception("Emergency notification processing failed.")
 
 
 # ============================================================
-# RESET ALERT STATE
+# RESET ALERT STATE (one user, or all users if user_id is None)
 # ============================================================
 
 def reset_personalized_alert_state(user_id=None):
-    global closed_since
-    global alert_active
-    global active_user_id
-    global active_session_id
-    global browser_alert_active
-    global browser_alert_revision
-    global browser_alert_driver_name
 
     with state_lock:
 
-        if (
-            user_id is not None
-            and active_user_id is not None
-            and active_user_id != user_id
-        ):
-            return
+        if user_id is None:
+            entries = list(USER_ALERTS.values())
+        else:
+            entries = [_get_entry(user_id)]
 
-        closed_since = None
-        alert_active = False
-        active_user_id = None
-        active_session_id = None
+        for entry in entries:
+            entry["closed_since"] = None
+            entry["alert_active"] = False
+            entry["session_id"] = None
 
-# Stop any active browser voice warning.
-        browser_alert_active = False
-        browser_alert_revision += 1
-        browser_alert_driver_name = "Driver"
+            # Stop any active browser voice warning.
+            entry["browser_alert_active"] = False
+            entry["browser_alert_revision"] += 1
+            entry["browser_alert_driver_name"] = "Driver"
 
-    # Stop both audio systems.
-    stop_warning()
-    drowsiness_detector.stop_alarm()
+    # Server-side audio exists only in local (non-browser) mode.
+    if not BROWSER_VOICE_ALERTS:
+        stop_warning()
+        drowsiness_detector.stop_alarm()
 
     logger.info(
-        "Personalized alert state reset."
+        "Personalized alert state reset (user: %s).",
+        user_id
     )
 
 
@@ -196,13 +199,8 @@ def draw_drowsiness_alert(frame):
 
     height, width = frame.shape[:2]
 
-    # Red alert banner.
     cv2.rectangle(
-        frame,
-        (10, 10),
-        (width - 10, 75),
-        (0, 0, 200),
-        -1
+        frame, (10, 10), (width - 10, 75), (0, 0, 200), -1
     )
 
     cv2.putText(
@@ -220,25 +218,17 @@ def draw_drowsiness_alert(frame):
 
 
 # ============================================================
-# PERSONALIZED CAMERA PROCESSOR
+# PERSONALIZED CAMERA PROCESSOR (per user)
 # ============================================================
 
-def enhanced_process_frame(frame):
-    global closed_since
-    global alert_active
-    global active_user_id
-    global active_session_id
-    global browser_alert_active
-    global browser_alert_revision
-    global browser_alert_driver_name
+def enhanced_process_frame(frame, state=None):
 
-    # First perform face and eye detection.
-    processed_frame = original_process_frame(frame)
+    # First perform face and eye detection for THIS user's state.
+    processed_frame = original_process_frame(frame, state)
 
-    if processed_frame is None:
+    if processed_frame is None or state is None:
         return processed_frame
 
-    # The camera generator is wrapped with stream_with_context.
     if not has_request_context():
         return processed_frame
 
@@ -248,121 +238,88 @@ def enhanced_process_frame(frame):
     if not user_id:
         return processed_frame
 
-    session_id = existing_app.get_active_monitoring_session_id(
-        user_id
-    )
+    session_id = existing_app.get_active_monitoring_session_id(user_id)
 
     if not session_id:
         return processed_frame
 
-    # Get the detector's current eye state.
-    eyes_closed = bool(
-        drowsiness_detector.EYE_CLOSED
-    )
-
+    eyes_closed = bool(state.eye_closed)
     current_time = time.monotonic()
 
     should_trigger = False
     should_stop = False
     show_alert = False
-    session_changed = False
 
     # --------------------------------------------------------
-    # UPDATE THE SINGLE ALERT STATE
+    # UPDATE THIS USER'S ALERT STATE
     # --------------------------------------------------------
 
     with state_lock:
 
-        # Reset state when a new monitoring session starts.
-        if (
-            active_session_id != session_id
-            or active_user_id != user_id
-        ):
-            session_changed = alert_active
+        entry = _get_entry(user_id)
 
-            closed_since = None
-            alert_active = False
-
-            active_user_id = user_id
-            active_session_id = session_id
-
-        # ----------------------------------------------------
-        # EYES CLOSED
-        # ----------------------------------------------------
+        # New monitoring session for this user: start clean.
+        if entry["session_id"] != session_id:
+            entry["closed_since"] = None
+            entry["alert_active"] = False
+            entry["session_id"] = session_id
 
         if eyes_closed:
 
-            if closed_since is None:
-                closed_since = current_time
+            if entry["closed_since"] is None:
+                entry["closed_since"] = current_time
 
-            closed_duration = current_time - closed_since
+            closed_duration = current_time - entry["closed_since"]
 
-            # Trigger only once per continuous closure.
             if (
                 closed_duration >= DROWSY_DURATION
-                and not alert_active
+                and not entry["alert_active"]
             ):
-                alert_active = True
+                entry["alert_active"] = True
                 should_trigger = True
 
-            show_alert = alert_active
+                entry["browser_alert_active"] = True
+                entry["browser_alert_revision"] += 1
+                entry["browser_alert_driver_name"] = driver_name
 
-        # ----------------------------------------------------
-        # EYES OPEN
-        # ----------------------------------------------------
+            show_alert = entry["alert_active"]
 
         else:
-            closed_since = None
+            entry["closed_since"] = None
 
-            if alert_active:
-                alert_active = False
+            if entry["alert_active"]:
+                entry["alert_active"] = False
                 should_stop = True
 
+                entry["browser_alert_active"] = False
+                entry["browser_alert_revision"] += 1
+
             show_alert = False
-
-    # --------------------------------------------------------
-    # STOP OLD SESSION AUDIO IF SESSION CHANGED
-    # --------------------------------------------------------
-
-    if session_changed:
-     if not BROWSER_VOICE_ALERTS:
-        stop_warning()
-
-    drowsiness_detector.stop_alarm()
 
     # --------------------------------------------------------
     # DRAW ALERT ONLY WHILE EYES REMAIN CLOSED
     # --------------------------------------------------------
 
     if show_alert:
-        processed_frame = draw_drowsiness_alert(
-            processed_frame
-        )
+        processed_frame = draw_drowsiness_alert(processed_frame)
 
     # --------------------------------------------------------
     # START A NEW ALERT CYCLE
     # --------------------------------------------------------
 
     if should_trigger:
-            # Notify the browser to start personalized voice alert.
-        browser_alert_active = True
-        browser_alert_revision += 1
-        browser_alert_driver_name = driver_name
 
-        logger.warning(
-            "DROWSINESS DETECTED: %s",
-            driver_name
-        )
+        logger.warning("DROWSINESS DETECTED: %s", driver_name)
 
-        # Start local alarm if enabled.
-        if drowsiness_detector.SOUND_ON:
-            drowsiness_detector.start_alarm()
+        state.alert_count += 1
 
-        # Start personalized voice warning.
+        # Server speakers/alarm exist only in local mode.
         if not BROWSER_VOICE_ALERTS:
+            if state.sound_on:
+                drowsiness_detector.start_alarm()
+
             speak_warning(driver_name)
 
-        # Capture the current saved GPS location.
         location_data = get_location_data(user_id)
 
         try:
@@ -387,9 +344,7 @@ def enhanced_process_frame(frame):
                     alert_id
                 )
             else:
-                logger.error(
-                    "Drowsiness event could not be saved."
-                )
+                logger.error("Drowsiness event could not be saved.")
 
         except Exception:
             logger.exception(
@@ -401,44 +356,36 @@ def enhanced_process_frame(frame):
     # --------------------------------------------------------
 
     if should_stop:
-        # Notify the browser to stop personalized voice alert.
-        browser_alert_active = False
-        browser_alert_revision += 1
 
-        # Stop server-side voice only in local voice mode.
         if not BROWSER_VOICE_ALERTS:
             stop_warning()
+            drowsiness_detector.stop_alarm()
 
-        drowsiness_detector.stop_alarm()
+        logger.info("Eyes opened. Voice and alert stopped.")
 
-        logger.info(
-            "Eyes opened. Voice and alert stopped."
-        )    
-
-        return processed_frame
-        # Always return the processed camera frame.
     return processed_frame
 
 
 # ============================================================
-# BROWSER VOICE ALERT API CALLBACK
+# BROWSER VOICE ALERT API CALLBACK (per user)
 # ============================================================
 
 def get_browser_alert_state(user_id):
     with state_lock:
-        if active_user_id != user_id:
+        entry = USER_ALERTS.get(user_id)
+
+        if entry is None:
             return {
                 "active": False,
-                "revision": browser_alert_revision,
+                "revision": 0,
                 "driver_name": "Driver"
             }
 
         return {
-            "active": browser_alert_active,
-            "revision": browser_alert_revision,
-            "driver_name": browser_alert_driver_name
+            "active": entry["browser_alert_active"],
+            "revision": entry["browser_alert_revision"],
+            "driver_name": entry["browser_alert_driver_name"]
         }
-
 
 
 # ============================================================
@@ -447,10 +394,7 @@ def get_browser_alert_state(user_id):
 
 drowsiness_detector.process_frame = enhanced_process_frame
 
-# app.py calls this callback when the camera stream ends.
-existing_app.get_browser_alert_state = (
-    get_browser_alert_state
-)
+existing_app.get_browser_alert_state = get_browser_alert_state
 existing_app.reset_personalized_alert_state = (
     reset_personalized_alert_state
 )
@@ -469,9 +413,7 @@ app = existing_app.app
 
 if __name__ == "__main__":
 
-    logger.info(
-        "Starting NextGen Drive Monitor."
-    )
+    logger.info("Starting NextGen Drive Monitor.")
 
     existing_app.app.run(
         host="127.0.0.1",

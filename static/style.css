@@ -1731,3 +1731,115 @@ input:focus-visible {
     font-size: 9px;
   }
 }
+
+
+/* ============================================================
+   FATIGUE INTELLIGENCE
+============================================================ */
+
+.fatigue-panel { margin-top: 24px; }
+
+.fatigue-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(117, 157, 195, .14);
+  overflow: hidden;
+  margin: 8px 0 18px;
+}
+
+.fatigue-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--green);
+  transition: width .6s ease, background .6s ease;
+}
+
+.fatigue-fill.risk-moderate { background: #ffc857; }
+.fatigue-fill.risk-high { background: var(--red); }
+
+.fatigue-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.fatigue-tile {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .02);
+}
+
+.fatigue-tile small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: .12em;
+  margin-bottom: 8px;
+}
+
+.fatigue-tile strong {
+  font-size: 26px;
+  color: var(--text);
+}
+
+#fatigueLevel.risk-low { color: var(--green); border-color: var(--green); }
+#fatigueLevel.risk-moderate { color: #ffc857; border-color: #ffc857; }
+#fatigueLevel.risk-high { color: var(--red); border-color: var(--red); }
+
+.break-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  border: 1px solid #ffc857;
+  background: rgba(255, 200, 87, .08);
+  color: #ffe2a0;
+}
+
+.trip-summary {
+  margin-top: 20px;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: rgba(39, 217, 242, .04);
+}
+
+.trip-summary-top {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin: 8px 0 18px;
+}
+
+.trip-score strong {
+  display: block;
+  font-size: 56px;
+  line-height: 1;
+  color: var(--cyan);
+}
+
+.trip-score small {
+  color: var(--muted);
+  letter-spacing: .12em;
+  font-size: 11px;
+}
+
+.trip-rating {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: .1em;
+}
+
+.trip-rating.rating-excellent, .trip-rating.rating-good { color: var(--green); }
+.trip-rating.rating-fair { color: #ffc857; }
+.trip-rating.rating-poor { color: var(--red); }
+
+@media (max-width: 800px) {
+  .fatigue-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

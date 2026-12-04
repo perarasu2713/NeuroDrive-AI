@@ -1,4 +1,3 @@
-
 FROM python:3.10-slim
 
 ENV PYTHONUNBUFFERED=1
@@ -27,4 +26,4 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY . .
 
 # Start Flask application using Gunicorn
-CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8080} --workers 1 --threads 4 --timeout 120 --access-logfile - --error-logfile - run_personalized:app"]
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8080} --workers 1 --threads 16 --timeout 120 --access-logfile - --error-logfile - run_personalized:app"]

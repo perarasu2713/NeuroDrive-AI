@@ -1858,3 +1858,180 @@ if ($("contactsList")) {
   window.addEventListener("beforeunload", stopVoicePolling);
 
 })();
+
+
+/* ============================================================
+   FATIGUE INTELLIGENCE
+============================================================ */
+
+(() => {
+  const startBtn = document.getElementById("startMonitoringBtn");
+  const stopBtn = document.getElementById("stopMonitoringBtn");
+  const levelPill = document.getElementById("fatigueLevel");
+
+  if (!startBtn || !stopBtn || !levelPill) {
+    return;
+  }
+
+  const $ = id => document.getElementById(id);
+
+  let timer = null;
+  let breakAnnounced = false;
+
+  function formatClock(totalSeconds) {
+    totalSeconds = Math.max(0, Math.round(totalSeconds));
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const s = totalSeconds % 60;
+    const mm = String(m).padStart(2, "0");
+    const ss = String(s).padStart(2, "0");
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+
+  function resetLive() {
+    levelPill.textContent = "NOT MONITORING";
+    levelPill.className = "count-pill risk-idle";
+
+    $("fatigueFill").style.width = "0%";
+    $("fatigueFill").className = "fatigue-fill";
+
+    $("fatigueScore").textContent = "--";
+    $("perclosValue").textContent = "--";
+    $("driveTime").textContent = "--";
+    $("tripAlerts").textContent = "--";
+
+    $("breakBanner").style.display = "none";
+    breakAnnounced = false;
+  }
+
+  function speak(text) {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  }
+
+  function renderLive(data) {
+    const risk = data.fatigue_level.toLowerCase();
+
+    levelPill.textContent = data.fatigue_level + " RISK";
+    levelPill.className = "count-pill risk-" + risk;
+
+    $("fatigueFill").style.width = data.fatigue_score + "%";
+    $("fatigueFill").className = "fatigue-fill risk-" + risk;
+
+    $("fatigueScore").textContent = data.fatigue_score + " / 100";
+    $("perclosValue").textContent = data.perclos + "%";
+    $("driveTime").textContent = formatClock(data.drive_minutes * 60);
+    $("tripAlerts").textContent = data.alerts;
+
+    if (data.break_due) {
+      const minutes = Math.round(data.drive_minutes);
+      $("breakText").textContent =
+        `You have been driving for ${minutes} minute${minutes === 1 ? "" : "s"}. Please take a break.`;
+      $("breakBanner").style.display = "flex";
+
+      if (!breakAnnounced) {
+        breakAnnounced = true;
+        speak("You have been driving for a long time. Please take a break.");
+      }
+    } else {
+      $("breakBanner").style.display = "none";
+    }
+  }
+
+  function renderSummary(summary) {
+    $("sumScore").textContent = summary.safety_score;
+
+    const rating = $("sumRating");
+    rating.textContent = summary.rating;
+    rating.className = "trip-rating rating-" + summary.rating.toLowerCase();
+
+    $("sumDuration").textContent = formatClock(summary.duration_seconds);
+    $("sumAlerts").textContent = summary.alerts;
+    $("sumPeak").textContent = summary.peak_fatigue + " / 100";
+    $("sumBlinksYawns").textContent = `${summary.blinks} / ${summary.yawns}`;
+
+    $("tripSummary").style.display = "block";
+  }
+
+  async function poll() {
+    try {
+      const response = await fetch("/api/monitoring/insights", {
+        credentials: "same-origin"
+      });
+
+      if (!response.ok) return;
+
+      const data = await response.json();
+
+      if (data.active) {
+        renderLive(data);
+      }
+
+    } catch (error) {
+      console.error("Fatigue insights:", error);
+    }
+  }
+
+  function startPolling() {
+    if (timer) return;
+
+    $("tripSummary").style.display = "none";
+    breakAnnounced = false;
+
+    poll();
+    timer = setInterval(poll, 2000);
+  }
+
+  async function stopPolling() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+
+    resetLive();
+
+    // The server stores the finished trip summary; fetch it.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 900));
+
+      try {
+        const response = await fetch("/api/monitoring/insights", {
+          credentials: "same-origin"
+        });
+
+        if (!response.ok) continue;
+
+        const data = await response.json();
+
+        if (!data.active && data.summary) {
+          renderSummary(data.summary);
+          return;
+        }
+
+      } catch (error) {
+        console.error("Trip summary:", error);
+      }
+    }
+  }
+
+  $("breakAckBtn").addEventListener("click", async () => {
+    try {
+      await fetch("/api/monitoring/break-ack", {
+        method: "POST",
+        credentials: "same-origin"
+      });
+    } catch (error) {
+      console.error("Break acknowledge:", error);
+    }
+
+    breakAnnounced = false;
+    $("breakBanner").style.display = "none";
+  });
+
+  startBtn.addEventListener("click", startPolling);
+  stopBtn.addEventListener("click", stopPolling);
+
+  window.addEventListener("beforeunload", () => {
+    if (timer) clearInterval(timer);
+  });
+})();

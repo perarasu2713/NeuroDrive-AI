@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -152,6 +151,45 @@
           </div>
         </div>
       </article>
+    </section>
+
+    <section class="panel content-panel fatigue-panel" id="fatiguePanel">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">AI FATIGUE INTELLIGENCE</p>
+          <h3>Fatigue Risk &amp; Trip Safety</h3>
+          <p class="muted">Live risk from eye-closure percentage (PERCLOS), yawns and driving time.</p>
+        </div>
+        <span id="fatigueLevel" class="count-pill risk-idle">NOT MONITORING</span>
+      </div>
+
+      <div class="fatigue-bar"><div id="fatigueFill" class="fatigue-fill"></div></div>
+
+      <div class="fatigue-grid">
+        <div class="fatigue-tile"><small>FATIGUE SCORE</small><strong id="fatigueScore">--</strong></div>
+        <div class="fatigue-tile"><small>EYE CLOSURE (60s)</small><strong id="perclosValue">--</strong></div>
+        <div class="fatigue-tile"><small>DRIVING TIME</small><strong id="driveTime">--</strong></div>
+        <div class="fatigue-tile"><small>ALERTS THIS TRIP</small><strong id="tripAlerts">--</strong></div>
+      </div>
+
+      <div id="breakBanner" class="break-banner" style="display:none" role="alert">
+        <span id="breakText">You have been driving for a long time. Please take a break.</span>
+        <button id="breakAckBtn" class="primary-btn" type="button">I took a break</button>
+      </div>
+
+      <div id="tripSummary" class="trip-summary" style="display:none">
+        <p class="eyebrow">TRIP SAFETY SUMMARY</p>
+        <div class="trip-summary-top">
+          <div class="trip-score"><strong id="sumScore">--</strong><small>SAFETY SCORE</small></div>
+          <div id="sumRating" class="trip-rating">--</div>
+        </div>
+        <div class="fatigue-grid">
+          <div class="fatigue-tile"><small>DURATION</small><strong id="sumDuration">--</strong></div>
+          <div class="fatigue-tile"><small>DROWSINESS ALERTS</small><strong id="sumAlerts">--</strong></div>
+          <div class="fatigue-tile"><small>PEAK FATIGUE</small><strong id="sumPeak">--</strong></div>
+          <div class="fatigue-tile"><small>BLINKS / YAWNS</small><strong id="sumBlinksYawns">--</strong></div>
+        </div>
+      </div>
     </section>
 
     <section class="section-heading">
