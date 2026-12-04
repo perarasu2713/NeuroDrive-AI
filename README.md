@@ -619,9 +619,13 @@ No license is currently specified in this README. Add an appropriate `LICENSE` f
 
 ---
 
-\<p align="center">
-&#x20; \<strong>🚗 ENGINEERED FOR SAFER JOURNEYS.\</strong>\<br/>
-&#x20; \<em>Building intelligent systems that help protect lives through technology.\</em>\<br/>\<br/>
-&#x20; \<strong>NEO | NextGen Drive Monitor\</strong>\<br/>
-&#x20; Built with Python, Artificial Intelligence, Computer Vision and a vision for safer roads.
-\</p>
+<p align="center">
+  <strong>🚗 ENGINEERED FOR SAFER JOURNEYS.</strong>
+  <br/>
+  <em>Building intelligent systems that help protect lives through technology.</em>
+  <br/><br/>
+  <strong>NEO | NextGen Drive Monitor</strong>
+  <br/>
+  Built with Python, Artificial Intelligence, Computer Vision and a vision for safer roads.
+</p>
+
