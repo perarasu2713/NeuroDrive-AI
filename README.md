@@ -35,24 +35,6 @@ Camera monitoring requires browser camera permission. GPS features require brows
 
 ---
 
-
----
-
-## 🌐 Live Application
-
-**Experience NEO | NextGen Drive Monitor**
-
-🔗 **Live Demo:** [Open NEO Application](https://neurodrive-ai-715536387364.asia-south1.run.app/login)
-
-- **Hosting:** Google Cloud Run
-- **Database:** PostgreSQL
-- **Deployment:** Docker-based cloud deployment
-- **Connection:** HTTPS
-
-Camera monitoring requires browser camera permission. GPS features require browser location permission.
-
----
-
 ## 📌 1. Project Overview
 
 **NEO | NextGen Drive Monitor** is an AI-powered driver monitoring and safety platform designed to identify signs of driver fatigue and drowsiness through real-time facial analysis.
