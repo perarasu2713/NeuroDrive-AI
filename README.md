@@ -472,52 +472,41 @@ The application is deployed using **Google Cloud Run** with Docker-based contain
 
 The application is hosted on Google Cloud Run.
 
----
 
 ## 📸 10. Application Screenshots
 
 Explore the application interface and its major capabilities.
 
-### 🔐 1. Login Page
+### 1. 📈 Eye Aspect Ratio Analysis
+![Analysis Graph](screenshots/analysis-graph.png)
 
-![Login Screenshot](screenshots/login.png)
+### 2. 🖥️ Main Dashboard
+![Dashboard](screenshots/dashboard.png)
 
-### 🖥️ 2. Main Dashboard
+### 3. 🚨 Drowsiness Detection Alert
+![Drowsiness Alert](screenshots/drowsiness-alert.png)
 
-![Dashboard Screenshot](screenshots/dashboard.png)
+### 4. 🛡️ Emergency Contact Management
+![Emergency Contacts](screenshots/emergency-contacts.png)
 
-### 🚘 3. Real-Time Driver Monitoring
+### 5. 📊 Fatigue Risk Analysis
+![Fatigue Panel](screenshots/fatigue-panel.png)
 
-![Monitoring Screenshot](screenshots/camera-monitoring.png)
+### 6. 📍 GPS-Based Driver Location
+![GPS Tracking](screenshots/gps-tracking.png)
 
-### 🚨 4. Drowsiness Detection Alert
+### 7. 📋 Monitoring History & Reports
+![History Reports](screenshots/history-reports.png)
 
-![Drowsiness Alert Screenshot](screenshots/drowsiness-alert.png)
+### 8. 🔐 Login Page
+![Login](screenshots/login.png)
 
-### 📈 5. Eye Aspect Ratio Analytics
+### 9. 🚘 Monitoring Session
+![Monitoring Session](screenshots/monitoring-session.png)
 
-![EAR Graph Screenshot](screenshots/ear-graph.png)
+### 10. 📑 Monitoring Reports
+![Monitoring Reports](screenshots/monitoring.reports.png)
 
-
-### 📋 6. Safety History & Alert Reports
-
-![Alert History Screenshot](screenshots/alert-history.png)
-
-### 📊 7. Fatigue Risk Analysis
-
-![Fatigue Analysis Screenshot](screenshots/fatigue-analysis.png)
-
-### 📍 8. GPS-Based Driver Location
-
-![GPS Tracking Screenshot](screenshots/gps-tracking.png)
-
-### 🛡️ 9. Emergency Contact Management
-
-![Emergency Contacts Screenshot](screenshots/emergency-contacts.png)
-
-### 📑 10. Monitoring Session Reports
-
-![Session Reports Screenshot](screenshots/session-reports.png)
 
 ---
 
