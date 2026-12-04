@@ -1902,6 +1902,8 @@ if ($("contactsList")) {
 
     $("breakBanner").style.display = "none";
     breakAnnounced = false;
+
+    document.dispatchEvent(new CustomEvent("neo:reset"));
   }
 
   function speak(text) {
@@ -1965,6 +1967,9 @@ if ($("contactsList")) {
 
       if (data.active) {
         renderLive(data);
+        document.dispatchEvent(
+          new CustomEvent("neo:insights", { detail: data })
+        );
       }
 
     } catch (error) {
@@ -2005,6 +2010,9 @@ if ($("contactsList")) {
 
         if (!data.active && data.summary) {
           renderSummary(data.summary);
+          document.dispatchEvent(
+            new CustomEvent("neo:summary", { detail: data.summary })
+          );
           return;
         }
 
@@ -2034,4 +2042,203 @@ if ($("contactsList")) {
   window.addEventListener("beforeunload", () => {
     if (timer) clearInterval(timer);
   });
+})();
+
+
+/* ============================================================
+   DRIVER SAFETY TOOLKIT: ATTENTION MONITOR + SOS
+============================================================ */
+
+(() => {
+  const attnCard = document.getElementById("attnCard");
+  const sosBtn = document.getElementById("sosBtn");
+
+  if (!attnCard || !sosBtn) {
+    return;
+  }
+
+  const $ = id => document.getElementById(id);
+
+  let lastDistractionCount = 0;
+
+  function formatSeconds(totalSeconds) {
+    totalSeconds = Math.max(0, Math.round(totalSeconds));
+    const m = Math.floor(totalSeconds / 60);
+    const s = totalSeconds % 60;
+    return m > 0 ? `${m}m ${s}s` : `${s}s`;
+  }
+
+  function speak(text) {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  }
+
+  /* ---------------- ATTENTION ---------------- */
+
+  const HINTS = {
+    CALIBRATING: "Look straight ahead. Learning your normal head position...",
+    FOCUSED: "Eyes on the road. Attention is normal.",
+    DISTRACTED: "You are looking away from the road. Please focus ahead."
+  };
+
+  document.addEventListener("neo:insights", event => {
+    const data = event.detail;
+    const status = data.attention || "CALIBRATING";
+
+    const statusEl = $("attnStatus");
+    statusEl.textContent = status;
+    statusEl.className = "attn-status attn-" + status.toLowerCase();
+
+    $("attnHint").textContent = HINTS[status] || "";
+    $("attnEvents").textContent = data.distraction_events;
+    $("attnTime").textContent = formatSeconds(data.distracted_seconds);
+
+    attnCard.classList.toggle("is-distracted", status === "DISTRACTED");
+
+    if (data.distraction_events > lastDistractionCount) {
+      speak("Please keep your eyes on the road.");
+    }
+
+    lastDistractionCount = data.distraction_events;
+  });
+
+  document.addEventListener("neo:reset", () => {
+    const statusEl = $("attnStatus");
+    statusEl.textContent = "NOT MONITORING";
+    statusEl.className = "attn-status";
+
+    $("attnHint").textContent =
+      "Start monitoring and look straight ahead for a few seconds so the system learns your normal position.";
+    $("attnEvents").textContent = "--";
+    $("attnTime").textContent = "--";
+
+    attnCard.classList.remove("is-distracted");
+    lastDistractionCount = 0;
+  });
+
+  document.addEventListener("neo:summary", event => {
+    const summary = event.detail;
+
+    $("sumDistractions").textContent = summary.distraction_events ?? 0;
+    $("sumDistractedTime").textContent =
+      formatSeconds(summary.distracted_seconds ?? 0);
+  });
+
+  /* ---------------- SOS (HOLD 2 SECONDS) ---------------- */
+
+  const HOLD_MS = 2000;
+
+  let holdTimer = null;
+  let sending = false;
+
+  function getPosition() {
+    return new Promise(resolve => {
+      if (!navigator.geolocation) {
+        resolve(null);
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        position => resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy
+        }),
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout: 4000, maximumAge: 10000 }
+      );
+    });
+  }
+
+  function setStatus(text, ok) {
+    const el = $("sosStatus");
+    el.textContent = text;
+    el.style.color = ok === true ? "var(--green)"
+      : ok === false ? "var(--red)" : "";
+  }
+
+  async function sendSOS() {
+    if (sending) return;
+    sending = true;
+    sosBtn.disabled = true;
+
+    setStatus("Getting your location and alerting your contacts...");
+
+    try {
+      const position = await getPosition();
+
+      const response = await fetch("/api/sos", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(position || {})
+      });
+
+      const result = await response.json().catch(() => ({}));
+
+      if (response.ok && result.success) {
+        const where = result.location_shared
+          ? "with your location"
+          : "without GPS (location unavailable)";
+
+        const how = result.telegram_sent > 0
+          ? `${result.telegram_sent} contact(s) on Telegram`
+          : "your emergency email";
+
+        setStatus(`SOS sent to ${how}, ${where}.`, true);
+        speak("S O S sent. Help is on the way.");
+
+      } else if (response.status === 429) {
+        setStatus(
+          `SOS was already sent. You can send again in ${result.retry_after || 20} seconds.`,
+          false
+        );
+
+      } else {
+        setStatus(
+          result.message || "SOS could not be sent. Call for help directly.",
+          false
+        );
+      }
+
+    } catch (error) {
+      console.error("SOS error:", error);
+      setStatus("Network error. Call for help directly.", false);
+
+    } finally {
+      sending = false;
+      setTimeout(() => { sosBtn.disabled = false; }, 3000);
+    }
+  }
+
+  function startHold(event) {
+    if (sending || sosBtn.disabled) return;
+
+    event.preventDefault();
+
+    sosBtn.classList.add("holding");
+    setStatus("Keep holding to send SOS...");
+
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      sosBtn.classList.remove("holding");
+      sendSOS();
+    }, HOLD_MS);
+  }
+
+  function cancelHold() {
+    if (holdTimer) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+      setStatus("SOS cancelled. Hold for the full 2 seconds to send.");
+    }
+
+    sosBtn.classList.remove("holding");
+  }
+
+  sosBtn.addEventListener("pointerdown", startHold);
+  sosBtn.addEventListener("pointerup", cancelHold);
+  sosBtn.addEventListener("pointerleave", cancelHold);
+  sosBtn.addEventListener("pointercancel", cancelHold);
+  sosBtn.addEventListener("contextmenu", event => event.preventDefault());
 })();

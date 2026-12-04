@@ -1251,6 +1251,41 @@ def monitoring_insights():
     return jsonify(data)
 
 
+# ============================================================
+# SOS EMERGENCY
+# ============================================================
+
+@app.route("/api/sos", methods=["POST"])
+def send_driver_sos():
+
+    if "user_id" not in session:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    # Imported here so the rest of the app never depends on it.
+    import sos_service
+
+    data = request.get_json(silent=True) or {}
+
+    result = sos_service.send_sos(
+        session["user_id"],
+        session.get("driver_name", "Driver"),
+        data.get("latitude"),
+        data.get("longitude"),
+        data.get("accuracy")
+    )
+
+    if result.get("error") == "cooldown":
+        status = 429
+    elif result.get("error") == "no_contacts":
+        status = 400
+    elif result.get("error"):
+        status = 500
+    else:
+        status = 200
+
+    return jsonify(result), status
+
+
 @app.route("/api/monitoring/break-ack", methods=["POST"])
 def acknowledge_driver_break():
 

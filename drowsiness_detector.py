@@ -99,6 +99,24 @@ PERCLOS_WINDOW_SECONDS = 60
 PERCLOS_MIN_SAMPLES = 5
 YAWN_WINDOW_SECONDS = 600
 
+# ------------------------------------------------------------
+# DRIVER ATTENTION (HEAD POSE) SETTINGS
+# The driver's own neutral head position is learned from the
+# first frames, then large turns / nods are flagged.
+# ------------------------------------------------------------
+
+ATTENTION_CALIBRATION_FRAMES = 12
+ATTENTION_YAW_DELTA = 0.20
+ATTENTION_PITCH_DELTA = 0.12
+DISTRACTION_SECONDS = 2.0
+
+# Face-mesh landmark indices used for head pose.
+NOSE_TIP = 1
+FACE_LEFT = 234
+FACE_RIGHT = 454
+FOREHEAD = 10
+CHIN = 152
+
 # Break reminder interval (minutes of continuous monitoring).
 # Set BREAK_REMINDER_MINUTES=2 in .env to demo it quickly.
 try:
@@ -145,6 +163,19 @@ class DetectorState:
         self.fatigue_sum = 0
         self.fatigue_samples = 0
         self.next_break_minutes = BREAK_REMINDER_MINUTES
+
+        # Driver attention (head pose)
+        self.attention = "CALIBRATING"
+        self.attn_calibration_count = 0
+        self.attn_yaw_sum = 0.0
+        self.attn_pitch_sum = 0.0
+        self.attn_base_yaw = 0.0
+        self.attn_base_pitch = 0.0
+        self.attn_last_time = None
+        self.look_away_since = None
+        self.distracted = False
+        self.distraction_events = 0
+        self.distracted_seconds = 0.0
 
         self.face_mesh = mp_face_mesh.FaceMesh(
             static_image_mode=False,
@@ -208,6 +239,95 @@ def extract_landmarks(face_landmarks, indices, width, height):
 
 
 # ============================================================
+# DRIVER ATTENTION (HEAD POSE)
+# ============================================================
+
+def update_attention(state, face_landmarks, frame):
+    """
+    Estimate head turn (yaw) and nod (pitch) from face landmarks and
+    flag a distraction when the driver looks away from the road for
+    DISTRACTION_SECONDS. Never raises: detection must keep running.
+    """
+
+    try:
+        landmarks = face_landmarks.landmark
+
+        nose = landmarks[NOSE_TIP]
+        left = landmarks[FACE_LEFT]
+        right = landmarks[FACE_RIGHT]
+        top = landmarks[FOREHEAD]
+        chin = landmarks[CHIN]
+
+        face_width = abs(right.x - left.x)
+        face_height = abs(chin.y - top.y)
+
+        if face_width < 1e-6 or face_height < 1e-6:
+            return
+
+        yaw = (nose.x - (left.x + right.x) / 2.0) / face_width
+        pitch = (nose.y - top.y) / (chin.y - top.y)
+
+        now = time.monotonic()
+
+        # Learn this driver's neutral head position first.
+        if state.attn_calibration_count < ATTENTION_CALIBRATION_FRAMES:
+            state.attn_yaw_sum += yaw
+            state.attn_pitch_sum += pitch
+            state.attn_calibration_count += 1
+            state.attention = "CALIBRATING"
+
+            if state.attn_calibration_count == ATTENTION_CALIBRATION_FRAMES:
+                state.attn_base_yaw = (
+                    state.attn_yaw_sum / ATTENTION_CALIBRATION_FRAMES
+                )
+                state.attn_base_pitch = (
+                    state.attn_pitch_sum / ATTENTION_CALIBRATION_FRAMES
+                )
+
+            return
+
+        away = (
+            abs(yaw - state.attn_base_yaw) > ATTENTION_YAW_DELTA
+            or abs(pitch - state.attn_base_pitch) > ATTENTION_PITCH_DELTA
+        )
+
+        elapsed = 0.0
+
+        if state.attn_last_time is not None:
+            elapsed = min(1.0, now - state.attn_last_time)
+
+        state.attn_last_time = now
+
+        if away:
+            if state.look_away_since is None:
+                state.look_away_since = now
+
+            if now - state.look_away_since >= DISTRACTION_SECONDS:
+                if not state.distracted:
+                    state.distracted = True
+                    state.distraction_events += 1
+
+                state.distracted_seconds += elapsed
+                state.attention = "DISTRACTED"
+
+                cv2.putText(
+                    frame, "LOOK AT THE ROAD!", (30, 190),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 140, 255), 3
+                )
+                return
+
+        else:
+            state.look_away_since = None
+            state.distracted = False
+
+        state.attention = "FOCUSED"
+
+    except Exception:
+        # Attention tracking must never interrupt drowsiness detection.
+        pass
+
+
+# ============================================================
 # MAIN FRAME PROCESSOR (per-user)
 # Detection only. No alert overlay and no automatic alarm.
 # ============================================================
@@ -252,6 +372,8 @@ def process_frame(frame, state):
                     + eye_aspect_ratio(right_eye)
                 ) / 2.0
                 mar = mouth_aspect_ratio(mouth)
+
+                update_attention(state, face_landmarks, frame)
 
                 state.ear_history.append(ear)
                 state.graph.append((round(time.time(), 2), round(ear, 3)))
@@ -302,6 +424,10 @@ def process_frame(frame, state):
             state.counter = 0
             state.eye_closed = False
             state.yawn_counter = 0
+
+            state.attn_last_time = None
+            state.look_away_since = None
+            state.distracted = False
 
             cv2.putText(
                 frame, "NO FACE DETECTED", (30, 40),
@@ -372,6 +498,9 @@ def compute_insights(state):
             "alerts": state.alert_count,
             "blinks": state.total_blinks,
             "yawns": state.total_yawns,
+            "attention": state.attention,
+            "distraction_events": state.distraction_events,
+            "distracted_seconds": int(state.distracted_seconds),
         }
 
 
@@ -397,6 +526,7 @@ def build_summary(state):
         score -= state.alert_count * 10
         score -= int(round(peak / 5.0))
         score -= state.total_yawns * 2
+        score -= min(15, state.distraction_events * 3)
         score = max(0, min(100, score))
 
         if score >= 90:
@@ -415,6 +545,8 @@ def build_summary(state):
             "alerts": state.alert_count,
             "peak_fatigue": peak,
             "average_fatigue": average,
+            "distraction_events": state.distraction_events,
+            "distracted_seconds": int(state.distracted_seconds),
             "safety_score": score,
             "rating": rating,
         }

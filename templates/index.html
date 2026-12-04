@@ -189,6 +189,41 @@
           <div class="fatigue-tile"><small>PEAK FATIGUE</small><strong id="sumPeak">--</strong></div>
           <div class="fatigue-tile"><small>BLINKS / YAWNS</small><strong id="sumBlinksYawns">--</strong></div>
         </div>
+        <div class="fatigue-grid" style="margin-top:14px">
+          <div class="fatigue-tile"><small>DISTRACTIONS</small><strong id="sumDistractions">--</strong></div>
+          <div class="fatigue-tile"><small>TIME LOOKING AWAY</small><strong id="sumDistractedTime">--</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel content-panel" id="extrasPanel">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">DRIVER SAFETY TOOLKIT</p>
+          <h3>Attention Monitor &amp; SOS</h3>
+          <p class="muted">Detects when you look away from the road, and sends help in one hold.</p>
+        </div>
+      </div>
+
+      <div class="extras-grid">
+        <div class="attn-card" id="attnCard">
+          <p class="eyebrow">HEAD-POSE ATTENTION</p>
+          <strong id="attnStatus" class="attn-status">NOT MONITORING</strong>
+          <p id="attnHint" class="muted">Start monitoring and look straight ahead for a few seconds so the system learns your normal position.</p>
+          <div class="attn-stats">
+            <div class="fatigue-tile"><small>DISTRACTIONS</small><strong id="attnEvents">--</strong></div>
+            <div class="fatigue-tile"><small>TIME LOOKING AWAY</small><strong id="attnTime">--</strong></div>
+          </div>
+        </div>
+
+        <div class="sos-card">
+          <p class="eyebrow">EMERGENCY</p>
+          <button id="sosBtn" class="sos-btn" type="button" aria-label="Hold for two seconds to send SOS">
+            <span id="sosFill" class="sos-fill"></span>
+            <span class="sos-label"><i class="fa-solid fa-triangle-exclamation"></i> HOLD FOR SOS</span>
+          </button>
+          <p id="sosStatus" class="feedback" aria-live="polite">Hold the button for 2 seconds to alert all your emergency contacts with your live location.</p>
+        </div>
       </div>
     </section>
 
