@@ -515,38 +515,35 @@ The application has also been prepared for container-based deployment using Goog
 
 ## 📸 Application Screenshots
 
-Add screenshots of the actual deployed application to showcase its functionality.
+### 🔐 Login Page
+![Login Screenshot](screenshots/login.png)
 
-Suggested screenshot organization:
+### 🖥️ Main Dashboard
+![Dashboard Screenshot](screenshots/dashboard.png)
 
-```text
-static/
-└── screenshots/
-    ├── landing-page.png
-    ├── registration.png
-    ├── login.png
-    ├── dashboard.png
-    ├── camera-monitoring.png
-    ├── drowsiness-alert.png
-    ├── ear-graph.png
-    └── alert-history.png
-```
+### 🚘 Real-Time Driver Monitoring
+![Monitoring Screenshot](screenshots/camera-monitoring.png)
 
-### Dashboard
+### 🚨 Drowsiness Detection Alert
+![Drowsiness Alert Screenshot](screenshots/drowsiness-alert.png)
 
-![Dashboard Screenshot](static/screenshots/dashboard.png)
+### 📈 Eye Aspect Ratio Analytics
+![EAR Graph Screenshot](screenshots/ear-graph.png)
 
-### Real-Time Monitoring
+### 📋 Safety History & Alert Reports
+![Alert History Screenshot](screenshots/alert-history.png)
 
-![Monitoring Screenshot](static/screenshots/camera-monitoring.png)
+### 📊 Fatigue Risk Analysis
+![Fatigue Analysis Screenshot](screenshots/fatigue-analysis.png)
 
-### Drowsiness Alert
+### 📍 GPS-Based Driver Location
+![GPS Tracking Screenshot](screenshots/gps-tracking.png)
 
-![Drowsiness Alert Screenshot](static/screenshots/drowsiness-alert.png)
+### 🛡️ Emergency Contact Management
+![Emergency Contacts Screenshot](screenshots/emergency-contacts.png)
 
-### Data Visualization
-
-![EAR Graph Screenshot](static/screenshots/ear-graph.png)
+### 📑 Monitoring Session Reports
+![Session Reports Screenshot](screenshots/session-reports.png)
 
 *Replace these image paths with screenshots committed to the repository.*
 
