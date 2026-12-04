@@ -1,30 +1,40 @@
+
 # 🚗 NEO | NextGen Drive Monitor
 
 ### AI-Powered Driver Drowsiness Detection & Intelligent Safety Monitoring Platform
 
-\<p align="center">
-&#x20; \<img src="[https://img.shields.io/badge/Python-3.10-3776AB?style=for-the-badge&logo=python&logoColor=white](https://img.shields.io/badge/Python-3.10-3776AB?style=for-the-badge\&logo=python\&logoColor=white)" alt="Python"/>
-&#x20; \<img src="[https://img.shields.io/badge/Flask-Backend-black?style=for-the-badge&logo=flask](https://img.shields.io/badge/Flask-Backend-black?style=for-the-badge\&logo=flask)" alt="Flask"/>
-&#x20; \<img src="[https://img.shields.io/badge/OpenCV-Computer%20Vision-5C3EE8?style=for-the-badge&logo=opencv](https://img.shields.io/badge/OpenCV-Computer%20Vision-5C3EE8?style=for-the-badge\&logo=opencv)" alt="OpenCV"/>
-&#x20; \<img src="[https://img.shields.io/badge/MediaPipe-Face%20Mesh-0097A7?style=for-the-badge](https://img.shields.io/badge/MediaPipe-Face%20Mesh-0097A7?style=for-the-badge)" alt="MediaPipe"/>
-&#x20; \<img src="[https://img.shields.io/badge/JavaScript-Frontend-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black](https://img.shields.io/badge/JavaScript-Frontend-F7DF1E?style=for-the-badge\&logo=javascript\&logoColor=black)" alt="JavaScript"/>
-&#x20; \<img src="[https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge&logo=postgresql&logoColor=white](https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge\&logo=postgresql\&logoColor=white)" alt="PostgreSQL"/>
-&#x20; \<img src="[https://img.shields.io/badge/Docker-Deployment-2496ED?style=for-the-badge&logo=docker&logoColor=white](https://img.shields.io/badge/Docker-Deployment-2496ED?style=for-the-badge\&logo=docker\&logoColor=white)" alt="Docker"/>
-&#x20; \<img src="[https://img.shields.io/badge/Google%20Cloud-Cloud%20Run-4285F4?style=for-the-badge&logo=googlecloud&logoColor=white](https://img.shields.io/badge/Google%20Cloud-Cloud%20Run-4285F4?style=for-the-badge\&logo=googlecloud\&logoColor=white)" alt="Google Cloud"/>
-\</p>
+![Python](https://img.shields.io/badge/Python-3.10-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-Backend-black?style=for-the-badge&logo=flask)
+![OpenCV](https://img.shields.io/badge/OpenCV-Computer%20Vision-5C3EE8?style=for-the-badge&logo=opencv)
+![MediaPipe](https://img.shields.io/badge/MediaPipe-Face%20Mesh-0097A7?style=for-the-badge)
+![JavaScript](https://img.shields.io/badge/JavaScript-Frontend-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Deployment-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Google Cloud](https://img.shields.io/badge/Google%20Cloud-Cloud%20Run-4285F4?style=for-the-badge&logo=googlecloud&logoColor=white)
 
-\<p align="center">
-&#x20; \<strong>Detect Fatigue. Deliver Intelligent Alerts. Make Every Journey Safer.\</strong>
-\</p>
+**Detect Fatigue. Deliver Intelligent Alerts. Make Every Journey Safer.**
 
-\<p align="center">
-&#x20; \<a href="[https://neurodrive-ai-715536387364.asia-south1.run.app/login](https://neurodrive-ai-715536387364.asia-south1.run.app/login)">
-&#x20;   \<img src="[https://img.shields.io/badge/🚀\_LIVE_DEMO-Visit_NEO-00CFE8?style=for-the-badge](https://img.shields.io/badge/🚀_LIVE_DEMO-Visit_NEO-00CFE8?style=for-the-badge)" alt="Live Demo"/>
-&#x20; \</a>
-&#x20; \<a href="[https://github.com/perarasu2713/NeuroDrive-AI](https://github.com/perarasu2713/NeuroDrive-AI)">
-&#x20;   \<img src="[https://img.shields.io/badge/GitHub-Source_Code-181717?style=for-the-badge&logo=github](https://img.shields.io/badge/GitHub-Source_Code-181717?style=for-the-badge\&logo=github)" alt="GitHub Repository"/>
-&#x20; \</a>
-\</p>
+[![LIVE DEMO](https://img.shields.io/badge/🚀_LIVE_DEMO-Visit_NEO-00CFE8?style=for-the-badge)](https://neurodrive-ai-715536387364.asia-south1.run.app/login)
+
+[![GitHub Repository](https://img.shields.io/badge/GitHub-Source_Code-181717?style=for-the-badge&logo=github)](https://github.com/perarasu2713/NeuroDrive-AI)
+
+---
+
+## 🌐 Live Application
+
+**Experience NEO | NextGen Drive Monitor**
+
+🔗 **Live Demo:** [Open NEO Application](https://neurodrive-ai-715536387364.asia-south1.run.app/login)
+
+- **Hosting:** Google Cloud Run
+- **Database:** PostgreSQL
+- **Deployment:** Docker-based cloud deployment
+- **Connection:** HTTPS
+
+Camera monitoring requires browser camera permission. GPS features require browser location permission.
+
+---
+
 
 ---
 
