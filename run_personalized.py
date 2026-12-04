@@ -19,6 +19,7 @@ from database import (
 
 from voice_alert import speak_warning, stop_warning
 from notification_service import send_drowsiness_alert
+import tiered_alerts
 
 
 # ============================================================
@@ -362,6 +363,19 @@ def enhanced_process_frame(frame, state=None):
             drowsiness_detector.stop_alarm()
 
         logger.info("Eyes opened. Voice and alert stopped.")
+
+    # Escalating tiers: critical snapshot, incident log and escalation.
+    # Guarded so it can never interrupt the existing detection or alerts.
+    try:
+        tiered_alerts.on_frame(
+            state,
+            user_id,
+            driver_name,
+            session_id,
+            processed_frame
+        )
+    except Exception:
+        logger.exception("Tiered alert processing failed.")
 
     return processed_frame
 

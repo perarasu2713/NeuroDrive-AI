@@ -1252,6 +1252,125 @@ def monitoring_insights():
 
 
 # ============================================================
+# ESCALATING TIERS AND INCIDENT LOG
+# ============================================================
+
+@app.route("/api/monitoring/tier", methods=["GET"])
+def monitoring_tier():
+
+    if "user_id" not in session:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    import tiered_alerts
+
+    with SESSION_LOCK:
+        state = USER_STATES.get(session["user_id"])
+
+    if state is None:
+        return jsonify({"active": False, "tier": 0})
+
+    return jsonify(tiered_alerts.tier_info(state))
+
+
+@app.route("/incidents")
+def incidents_page():
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    return render_template(
+        "incidents.html",
+        driver_name=session.get("driver_name")
+    )
+
+
+@app.route("/api/incidents", methods=["GET"])
+def list_driver_incidents():
+
+    if "user_id" not in session:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    import json as json_module
+    import incident_store
+
+    try:
+        limit = int(request.args.get("limit", 50))
+    except ValueError:
+        limit = 50
+
+    try:
+        rows = incident_store.list_incidents(session["user_id"], limit)
+    except Exception:
+        app.logger.exception("Could not load incidents.")
+        return jsonify({"error": "Could not load incidents."}), 500
+
+    incidents = []
+
+    for row in rows:
+        try:
+            channels = json_module.loads(row["channels"] or "[]")
+        except ValueError:
+            channels = []
+
+        created = row["created_at"]
+
+        incidents.append({
+            "id": row["id"],
+            "alert_id": row["alert_id"],
+            "session_id": row["session_id"],
+            "tier": row["tier"],
+            "eyes_closed_seconds": row["eyes_closed_seconds"],
+            "latitude": row["latitude"],
+            "longitude": row["longitude"],
+            "channels": channels,
+            "created_at": (
+                created.isoformat()
+                if hasattr(created, "isoformat") else created
+            ),
+            "snapshot_url": (
+                f"/api/incidents/{row['id']}/snapshot"
+                if row["object_name"] else None
+            )
+        })
+
+    return jsonify(incidents)
+
+
+@app.route("/api/incidents/<int:incident_id>/snapshot", methods=["GET"])
+def incident_snapshot(incident_id):
+
+    if "user_id" not in session:
+        return "Unauthorized", 401
+
+    import cloud_storage
+    import incident_store
+
+    # Ownership is enforced by the query: a driver can only open
+    # snapshots that belong to their own account.
+    incident = incident_store.get_incident(
+        incident_id,
+        session["user_id"]
+    )
+
+    if not incident or not incident["object_name"]:
+        return "Not found", 404
+
+    image = cloud_storage.download(
+        incident["storage_backend"],
+        incident["object_name"]
+    )
+
+    if not image:
+        return "Snapshot unavailable", 404
+
+    return Response(
+        image,
+        mimetype="image/jpeg",
+        headers={"Cache-Control": "private, max-age=300"}
+    )
+
+
+# ============================================================
 # SOS EMERGENCY
 # ============================================================
 

@@ -2242,3 +2242,337 @@ if ($("contactsList")) {
   sosBtn.addEventListener("pointercancel", cancelHold);
   sosBtn.addEventListener("contextmenu", event => event.preventDefault());
 })();
+
+
+/* ============================================================
+   ESCALATING ALERT LADDER (CHIME, ALARM, INCIDENT PREVIEW)
+============================================================ */
+
+(() => {
+  const panel = document.getElementById("tierPanel");
+  const startBtn = document.getElementById("startMonitoringBtn");
+  const stopBtn = document.getElementById("stopMonitoringBtn");
+
+  if (!panel || !startBtn || !stopBtn) {
+    return;
+  }
+
+  const $ = id => document.getElementById(id);
+
+  const POLL_MS = 700;
+  const CHIME_REPEAT_MS = 60000;
+
+  let timer = null;
+  let busy = false;
+  let soundOn = true;
+  let lastChime = 0;
+  let previousTier = 0;
+  let criticalSeen = false;
+
+  /* ---------------- AUDIO (generated in the browser) ---------------- */
+
+  let audioContext = null;
+  let sirenTimer = null;
+
+  function audio() {
+    if (!audioContext) {
+      const Context = window.AudioContext || window.webkitAudioContext;
+
+      if (!Context) return null;
+
+      audioContext = new Context();
+    }
+
+    if (audioContext.state === "suspended") {
+      audioContext.resume();
+    }
+
+    return audioContext;
+  }
+
+  function chime() {
+    const context = audio();
+
+    if (!context || !soundOn) return;
+
+    const start = context.currentTime;
+
+    [660, 880].forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const at = start + index * 0.28;
+
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.12, at + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.9);
+
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+
+      oscillator.start(at);
+      oscillator.stop(at + 1);
+    });
+  }
+
+  function startSiren() {
+    if (sirenTimer || !soundOn) return;
+
+    let high = false;
+
+    const beep = () => {
+      const context = audio();
+
+      if (!context) return;
+
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+
+      oscillator.type = "square";
+      oscillator.frequency.value = high ? 960 : 720;
+      high = !high;
+
+      gain.gain.value = 0.25;
+
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.3);
+    };
+
+    beep();
+    sirenTimer = setInterval(beep, 380);
+  }
+
+  function stopSiren() {
+    if (sirenTimer) {
+      clearInterval(sirenTimer);
+      sirenTimer = null;
+    }
+  }
+
+  /* ---------------- RENDERING ---------------- */
+
+  const TIER_LABELS = ["NORMAL", "EARLY WARNING", "ALARM", "CRITICAL"];
+
+  function renderIdle() {
+    $("tierPill").textContent = "NOT MONITORING";
+    $("tierBanner").style.display = "none";
+    $("tierMeterFill").style.width = "0%";
+    $("tierMeterText").textContent = "0.0 s";
+
+    panel.querySelectorAll(".tier-step").forEach(step => {
+      step.classList.remove("reached", "current");
+    });
+
+    previousTier = 0;
+    criticalSeen = false;
+  }
+
+  function banner(data) {
+    const tier = data.tier;
+
+    if (tier === 0) return null;
+
+    if (tier === 1) {
+      return "Early warning: signs of fatigue detected. Consider taking a break.";
+    }
+
+    if (tier === 2) {
+      return "ALARM: your eyes are closed. Wake up and look at the road!";
+    }
+
+    let text =
+      `CRITICAL: eyes closed for ${data.eyes_closed_seconds} s. ` +
+      "Emergency contacts are being notified and a snapshot is being saved.";
+
+    if (data.last_incident_id) {
+      text += ` Incident #${data.last_incident_id} logged.`;
+    }
+
+    return text;
+  }
+
+  function render(data) {
+    const tier = data.tier;
+
+    $("tierPill").textContent =
+      tier === 0 ? "ALL CLEAR" : TIER_LABELS[tier];
+
+    panel.querySelectorAll(".tier-step").forEach(step => {
+      const stepTier = Number(step.dataset.tier);
+
+      step.classList.toggle("reached", stepTier <= tier);
+      step.classList.toggle("current", stepTier === tier);
+    });
+
+    const percent = Math.min(
+      100,
+      (data.eyes_closed_seconds / data.critical_seconds) * 100
+    );
+
+    $("tierMeterFill").style.width = percent + "%";
+    $("tierMeterText").textContent =
+      `${Number(data.eyes_closed_seconds).toFixed(1)} s`;
+
+    const text = banner(data);
+    const bannerEl = $("tierBanner");
+
+    if (text) {
+      bannerEl.textContent = text;
+      bannerEl.className = "tier-banner tier-" + tier;
+      bannerEl.style.display = "block";
+    } else {
+      bannerEl.style.display = "none";
+    }
+
+    // Sounds
+    const now = Date.now();
+
+    if (tier === 1 && now - lastChime > CHIME_REPEAT_MS) {
+      lastChime = now;
+      chime();
+    }
+
+    if (tier >= 2) {
+      startSiren();
+    } else {
+      stopSiren();
+    }
+
+    // Show the saved snapshot shortly after a critical escalation.
+    if (tier === 3 && !criticalSeen) {
+      criticalSeen = true;
+      setTimeout(loadLatestIncident, 4000);
+      setTimeout(loadLatestIncident, 10000);
+    }
+
+    if (tier < 3) {
+      criticalSeen = false;
+    }
+
+    previousTier = tier;
+  }
+
+  /* ---------------- POLLING ---------------- */
+
+  async function poll() {
+    if (busy) return;
+    busy = true;
+
+    try {
+      const response = await fetch("/api/monitoring/tier", {
+        credentials: "same-origin"
+      });
+
+      if (!response.ok) return;
+
+      const data = await response.json();
+
+      if (data.active) {
+        render(data);
+      } else {
+        stopSiren();
+        renderIdle();
+      }
+
+    } catch (error) {
+      console.error("Tier polling:", error);
+
+    } finally {
+      busy = false;
+    }
+  }
+
+  function startPolling() {
+    audio();
+
+    if (timer) return;
+
+    poll();
+    timer = setInterval(poll, POLL_MS);
+  }
+
+  function stopPolling() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+
+    stopSiren();
+    renderIdle();
+  }
+
+  /* ---------------- LATEST INCIDENT ---------------- */
+
+  async function loadLatestIncident() {
+    try {
+      const response = await fetch("/api/incidents?limit=1", {
+        credentials: "same-origin"
+      });
+
+      if (!response.ok) return;
+
+      const incidents = await response.json();
+
+      if (!incidents.length) return;
+
+      const incident = incidents[0];
+      const when = new Date(incident.created_at);
+
+      $("latestIncidentTitle").textContent = "Incident #" + incident.id;
+
+      $("latestIncidentMeta").textContent =
+        (isNaN(when) ? incident.created_at : when.toLocaleString()) +
+        ` | eyes closed ${incident.eyes_closed_seconds ?? "-"} s`;
+
+      const image = $("latestIncidentImg");
+
+      if (incident.snapshot_url) {
+        image.src = incident.snapshot_url + "?t=" + Date.now();
+        image.style.display = "block";
+      } else {
+        image.style.display = "none";
+      }
+
+      $("latestIncident").style.display = "flex";
+
+    } catch (error) {
+      console.error("Latest incident:", error);
+    }
+  }
+
+  /* ---------------- CONTROLS ---------------- */
+
+  $("tierSoundBtn").addEventListener("click", () => {
+    soundOn = !soundOn;
+    $("tierSoundBtn").textContent =
+      "Browser sounds: " + (soundOn ? "ON" : "OFF");
+
+    if (!soundOn) stopSiren();
+  });
+
+  $("testChimeBtn").addEventListener("click", () => {
+    chime();
+  });
+
+  $("testAlarmBtn").addEventListener("click", () => {
+    startSiren();
+    setTimeout(() => {
+      if (previousTier < 2) stopSiren();
+    }, 2000);
+  });
+
+  startBtn.addEventListener("click", startPolling);
+  stopBtn.addEventListener("click", stopPolling);
+
+  window.addEventListener("beforeunload", () => {
+    stopSiren();
+    if (timer) clearInterval(timer);
+  });
+
+  loadLatestIncident();
+})();

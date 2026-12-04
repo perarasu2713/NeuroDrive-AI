@@ -227,6 +227,56 @@
       </div>
     </section>
 
+    <section class="panel content-panel" id="tierPanel">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">ESCALATING ALERT SYSTEM</p>
+          <h3>Alert Ladder &amp; Incident Evidence</h3>
+          <p class="muted">Soft warning for early fatigue, loud alarm when your eyes close, and automatic emergency escalation with a photo snapshot if they stay closed.</p>
+        </div>
+        <span id="tierPill" class="count-pill">NOT MONITORING</span>
+      </div>
+
+      <div class="tier-ladder">
+        <div class="tier-step" data-tier="1">
+          <span class="tier-num">1</span>
+          <div><strong>EARLY WARNING</strong><small>Repeated yawns or rising fatigue: soft warning and a gentle chime</small></div>
+        </div>
+        <div class="tier-step" data-tier="2">
+          <span class="tier-num">2</span>
+          <div><strong>ALARM</strong><small>Eyes closed for 1 second: loud alarm</small></div>
+        </div>
+        <div class="tier-step" data-tier="3">
+          <span class="tier-num">3</span>
+          <div><strong>CRITICAL</strong><small>Eyes closed for 3 seconds: snapshot saved to cloud storage, contacts alerted by Telegram, SMS and email</small></div>
+        </div>
+      </div>
+
+      <div class="tier-meter">
+        <small>EYES CLOSED</small>
+        <div class="tier-meter-bar"><div id="tierMeterFill" class="tier-meter-fill"></div></div>
+        <span id="tierMeterText">0.0 s</span>
+      </div>
+
+      <div id="tierBanner" class="tier-banner" style="display:none" role="alert"></div>
+
+      <div class="tier-actions">
+        <button id="tierSoundBtn" class="tier-btn" type="button">Browser sounds: ON</button>
+        <button id="testChimeBtn" class="tier-btn" type="button">Test chime</button>
+        <button id="testAlarmBtn" class="tier-btn" type="button">Test alarm (2 s)</button>
+        <a class="tier-btn" href="/incidents">Open incident log</a>
+      </div>
+
+      <div id="latestIncident" class="latest-incident" style="display:none">
+        <img id="latestIncidentImg" alt="Latest incident snapshot">
+        <div>
+          <p class="eyebrow">LATEST CRITICAL INCIDENT</p>
+          <strong id="latestIncidentTitle">--</strong>
+          <p id="latestIncidentMeta" class="muted">--</p>
+        </div>
+      </div>
+    </section>
+
     <section class="section-heading">
       <div><p class="eyebrow">03 / SAFETY NETWORK</p><h2>Emergency Contacts</h2></div>
       <span class="section-note">CONNECTED SUPPORT SYSTEM</span>

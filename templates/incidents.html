@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Incident Log | NextGen Drive Monitor</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 30px;
+            background: #080d18;
+            color: #eaf3ff;
+            font-family: Arial, sans-serif;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: auto;
+        }
+
+        h1 {
+            color: #40dfff;
+        }
+
+        .top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        a {
+            color: #40dfff;
+            text-decoration: none;
+            background: #14243b;
+            border: 1px solid #24506d;
+            border-radius: 8px;
+            padding: 11px 16px;
+        }
+
+        #message {
+            color: #aabbd0;
+            margin-top: 20px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 18px;
+            margin-top: 25px;
+        }
+
+        .card {
+            background: #101a2b;
+            border: 1px solid #25364d;
+            border-radius: 14px;
+            overflow: hidden;
+        }
+
+        .thumb {
+            display: block;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            background: #05080f;
+            object-fit: cover;
+        }
+
+        .no-photo {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            background: #05080f;
+            color: #667a92;
+        }
+
+        .body {
+            padding: 16px 18px 18px;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(255, 115, 115, .15);
+            color: #ff7373;
+            border: 1px solid #ff7373;
+            font-size: 12px;
+            letter-spacing: .08em;
+            font-weight: bold;
+        }
+
+        .title {
+            margin: 12px 0 6px;
+            font-size: 18px;
+        }
+
+        .meta {
+            color: #aabbd0;
+            font-size: 14px;
+            line-height: 1.7;
+        }
+
+        .channels {
+            margin-top: 12px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .chip {
+            padding: 4px 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            border: 1px solid #25364d;
+        }
+
+        .ok {
+            color: #56e69b;
+            border-color: #56e69b;
+        }
+
+        .bad {
+            color: #ff7373;
+            border-color: #ff7373;
+        }
+
+        .skip {
+            color: #8a9bb0;
+        }
+
+        .links a {
+            display: inline-block;
+            margin: 12px 8px 0 0;
+            padding: 8px 12px;
+            font-size: 13px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="top">
+        <div>
+            <h1>Critical Incident Log</h1>
+            <p>Driver: {{ driver_name }}</p>
+        </div>
+
+        <div>
+            <a href="/">Dashboard</a>
+            <a href="/history">Alert History</a>
+            <a href="/session-reports">Session Reports</a>
+        </div>
+    </div>
+
+    <p id="message">Loading incidents...</p>
+
+    <div id="incidentGrid" class="grid"></div>
+
+</div>
+
+<script>
+function addText(parent, tag, text, className) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+
+    if (className) {
+        element.className = className;
+    }
+
+    parent.appendChild(element);
+    return element;
+}
+
+function channelChip(channel) {
+    let label = channel.channel;
+    let css = "chip skip";
+
+    if (channel.status === "not_configured") {
+        label += ": not configured";
+    } else if (channel.status === "suppressed_cooldown") {
+        label = "Notifications suppressed (cooldown)";
+    } else if (channel.status === "no_linked_contacts") {
+        label += ": no linked contacts";
+    } else if (channel.status === "no_valid_numbers") {
+        label += ": no valid numbers";
+    } else if (channel.success) {
+        label += channel.sent ? `: ${channel.sent} delivered` : ": delivered";
+        css = "chip ok";
+    } else {
+        label += ": failed";
+        css = "chip bad";
+    }
+
+    const chip = document.createElement("span");
+    chip.className = css;
+    chip.textContent = label;
+
+    return chip;
+}
+
+async function loadIncidents() {
+    const message = document.getElementById("message");
+    const grid = document.getElementById("incidentGrid");
+
+    try {
+        const response = await fetch("/api/incidents?limit=100", {
+            credentials: "same-origin"
+        });
+
+        if (!response.ok) {
+            throw new Error("Could not load incidents.");
+        }
+
+        const incidents = await response.json();
+
+        grid.replaceChildren();
+
+        if (!incidents.length) {
+            message.textContent = "No critical incidents recorded yet.";
+            return;
+        }
+
+        message.textContent = incidents.length + " incident records found.";
+
+        incidents.forEach(incident => {
+            const card = document.createElement("div");
+            card.className = "card";
+
+            if (incident.snapshot_url) {
+                const link = document.createElement("a");
+                link.href = incident.snapshot_url;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                link.style.cssText =
+                    "padding:0;border:0;background:none;display:block";
+
+                const image = document.createElement("img");
+                image.className = "thumb";
+                image.loading = "lazy";
+                image.alt = "Incident snapshot " + incident.id;
+                image.src = incident.snapshot_url;
+
+                link.appendChild(image);
+                card.appendChild(link);
+            } else {
+                addText(card, "div", "No snapshot stored", "no-photo");
+            }
+
+            const body = document.createElement("div");
+            body.className = "body";
+
+            addText(body, "span", incident.tier, "badge");
+            addText(body, "div", "Incident #" + incident.id, "title");
+
+            const when = new Date(incident.created_at);
+
+            const meta = addText(body, "div", "", "meta");
+
+            meta.appendChild(document.createTextNode(
+                "Time: " +
+                (isNaN(when) ? incident.created_at : when.toLocaleString())
+            ));
+            meta.appendChild(document.createElement("br"));
+            meta.appendChild(document.createTextNode(
+                "Eyes closed: " + (incident.eyes_closed_seconds ?? "-") + " s"
+            ));
+
+            if (incident.alert_id) {
+                meta.appendChild(document.createElement("br"));
+                meta.appendChild(document.createTextNode(
+                    "Linked alert: #" + incident.alert_id
+                ));
+            }
+
+            const channels = addText(body, "div", "", "channels");
+
+            (incident.channels || []).forEach(channel => {
+                channels.appendChild(channelChip(channel));
+            });
+
+            const links = addText(body, "div", "", "links");
+
+            if (incident.latitude !== null && incident.longitude !== null) {
+                const map = document.createElement("a");
+                map.href =
+                    "https://www.google.com/maps?q=" +
+                    encodeURIComponent(incident.latitude + "," + incident.longitude);
+                map.target = "_blank";
+                map.rel = "noopener noreferrer";
+                map.textContent = "Open location";
+                links.appendChild(map);
+            }
+
+            card.appendChild(body);
+            grid.appendChild(card);
+        });
+
+    } catch (error) {
+        message.textContent = error.message;
+    }
+}
+
+loadIncidents();
+</script>
+
+</body>
+</html>

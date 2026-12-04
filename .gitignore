@@ -63,4 +63,4 @@ migrate_sqlite_to_postgres.py
 # Environment secrets
 .env
 .env.*
-!.env.example
+!.env.exampleincident_snapshots/
