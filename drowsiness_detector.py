@@ -91,6 +91,17 @@ YAWN_FRAME_THRESHOLD = 10
 DROWSY_FRAME_THRESHOLD = 20
 
 # ------------------------------------------------------------
+# SAMPLING-AWARE TIMING
+# Every rule below is expressed in seconds, so its meaning does not
+# change when the network or the server slows the frame rate down.
+# ------------------------------------------------------------
+
+DROWSY_STATUS_SECONDS = 1.0   # continuous closure for the DROWSY status
+YAWN_SECONDS = 2.5            # estimated mouth-open time of one yawn
+MAX_SAMPLE_HOLD = 2.0         # longest time one sample may stand for
+FACE_LOSS_HOLD = 5.0          # keep a closure alive if the face vanishes
+
+# ------------------------------------------------------------
 # FATIGUE INTELLIGENCE SETTINGS
 # ------------------------------------------------------------
 
@@ -148,6 +159,13 @@ class DetectorState:
 
         self.yawn_counter = 0
         self.total_yawns = 0
+
+        # Sampling-aware timing
+        self.last_sample_time = None
+        self.closed_since = None
+        self.face_lost_since = None
+        self.mouth_open_from = None
+        self.last_mouth_time = None
 
         self.ear_history = deque(maxlen=100)
 
@@ -231,8 +249,10 @@ def extract_landmarks(face_landmarks, indices, width, height):
     points = []
 
     for index in indices:
-        x = int(face_landmarks.landmark[index].x * width)
-        y = int(face_landmarks.landmark[index].y * height)
+        # Sub-pixel positions: rounding to whole pixels distorts the
+        # ratios badly when an eye is only a few pixels tall.
+        x = face_landmarks.landmark[index].x * width
+        y = face_landmarks.landmark[index].y * height
         points.append((x, y))
 
     return points
@@ -395,12 +415,18 @@ def process_frame(frame, state):
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 200, 255), 2
                 )
 
-                state.closure_samples.append(
-                    (time.monotonic(), ear < EAR_THRESHOLD)
-                )
+                now = time.monotonic()
+                previous = state.last_sample_time
+                state.last_sample_time = now
+                state.face_lost_since = None
+
+                state.closure_samples.append((now, ear < EAR_THRESHOLD))
 
                 # Blink / eye-closed detection
                 if ear < EAR_THRESHOLD:
+                    if state.closed_since is None:
+                        state.closed_since = now
+
                     state.eye_closed = True
                     state.counter += 1
                 else:
@@ -408,22 +434,58 @@ def process_frame(frame, state):
                         state.total_blinks += 1
 
                     state.eye_closed = False
+                    state.closed_since = None
                     state.counter = 0
 
-                # Yawn detection
+                # Yawn detection (elapsed time, not a frame count).
+                # Each transition is placed midway between the two
+                # samples that enclose it.
                 if mar > MAR_THRESHOLD:
-                    state.yawn_counter += 1
-                else:
-                    if state.yawn_counter >= YAWN_FRAME_THRESHOLD:
-                        state.total_yawns += 1
-                        state.yawn_times.append(time.monotonic())
+                    if state.mouth_open_from is None:
+                        state.mouth_open_from = (
+                            now if previous is None else
+                            now - min(now - previous, MAX_SAMPLE_HOLD) / 2.0
+                        )
 
+                    state.yawn_counter += 1
+                    state.last_mouth_time = now
+                else:
+                    if state.mouth_open_from is not None:
+                        closed_at = state.last_mouth_time + min(
+                            now - state.last_mouth_time, MAX_SAMPLE_HOLD
+                        ) / 2.0
+
+                        if (
+                            state.yawn_counter >= 2
+                            and closed_at - state.mouth_open_from
+                            >= YAWN_SECONDS
+                        ):
+                            state.total_yawns += 1
+                            state.yawn_times.append(now)
+
+                    state.mouth_open_from = None
                     state.yawn_counter = 0
 
         else:
-            state.counter = 0
-            state.eye_closed = False
+            now = time.monotonic()
+
+            if state.face_lost_since is None:
+                state.face_lost_since = now
+
+            # A face that vanishes while the eyes are shut may be a head
+            # drop. Keep the closure alive for FACE_LOSS_HOLD seconds
+            # instead of silently cancelling the alarm.
+            if not (
+                state.eye_closed
+                and now - state.face_lost_since <= FACE_LOSS_HOLD
+            ):
+                state.counter = 0
+                state.eye_closed = False
+                state.closed_since = None
+
             state.yawn_counter = 0
+            state.mouth_open_from = None
+            state.last_sample_time = None
 
             state.attn_last_time = None
             state.look_away_since = None
@@ -443,6 +505,41 @@ def process_frame(frame, state):
 # widely used driver-fatigue metric.
 # ============================================================
 
+def closed_seconds(state):
+    """How long the eyes have been continuously closed."""
+
+    since = state.closed_since
+
+    if not state.eye_closed or since is None:
+        return 0.0
+
+    return time.monotonic() - since
+
+
+def time_weighted_perclos(samples):
+    """
+    Share of observed time with closed eyes. Each sample stands for the
+    time until the next one, capped at MAX_SAMPLE_HOLD, so bursts of
+    frames do not outweigh slow periods.
+    """
+
+    samples = list(samples)
+
+    if len(samples) < PERCLOS_MIN_SAMPLES:
+        return 0.0
+
+    closed = total = 0.0
+
+    for (start, is_closed), (end, _) in zip(samples, samples[1:]):
+        hold = min(end - start, MAX_SAMPLE_HOLD)
+        total += hold
+
+        if is_closed:
+            closed += hold
+
+    return closed * 100.0 / total if total > 0 else 0.0
+
+
 def compute_insights(state):
     """Live fatigue score, risk level and break status for one driver."""
 
@@ -461,13 +558,7 @@ def compute_insights(state):
         ):
             state.yawn_times.popleft()
 
-        samples = len(state.closure_samples)
-
-        if samples >= PERCLOS_MIN_SAMPLES:
-            closed = sum(1 for _, is_closed in state.closure_samples if is_closed)
-            perclos = closed * 100.0 / samples
-        else:
-            perclos = 0.0
+        perclos = time_weighted_perclos(state.closure_samples)
 
         recent_yawns = len(state.yawn_times)
 

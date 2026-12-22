@@ -1543,11 +1543,17 @@ if ($("contactsList")) {
     video.style.display = "block";
   }
 
+  // Start-to-start time between frames. The round trip is subtracted
+  // from the wait, so a slow network no longer adds to the interval.
+  const TARGET_PERIOD_MS = 200;
+
   async function sendCameraFrame() {
     if (!monitoring || !cameraStream) {
       processingLoop = false;
       return;
     }
+
+    const startedAt = performance.now();
 
     try {
       if (video.readyState < 2) {
@@ -1564,7 +1570,7 @@ if ($("contactsList")) {
       );
 
       const frameBlob = await new Promise(resolve => {
-        canvas.toBlob(resolve, "image/jpeg", 0.55);
+        canvas.toBlob(resolve, "image/jpeg", 0.80);
       });
 
       if (!frameBlob || !monitoring) {
@@ -1629,7 +1635,8 @@ if ($("contactsList")) {
 }
 
     if (monitoring) {
-      setTimeout(sendCameraFrame, 500);
+      const elapsed = performance.now() - startedAt;
+      setTimeout(sendCameraFrame, Math.max(0, TARGET_PERIOD_MS - elapsed));
     } else {
       processingLoop = false;
     }

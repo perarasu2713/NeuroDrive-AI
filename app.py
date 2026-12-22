@@ -291,15 +291,15 @@ def stats():
         state = USER_STATES.get(session["user_id"])
 
     if state is None:
-        blinks, yawns, counter = 0, 0, 0
+        blinks, yawns, closed_for = 0, 0, 0.0
     else:
         blinks = state.total_blinks
         yawns = state.total_yawns
-        counter = state.counter
+        closed_for = drowsiness_detector.closed_seconds(state)
 
     status = (
         "DROWSY"
-        if counter >= drowsiness_detector.DROWSY_FRAME_THRESHOLD
+        if closed_for >= drowsiness_detector.DROWSY_STATUS_SECONDS
         else "AWAKE"
     )
 

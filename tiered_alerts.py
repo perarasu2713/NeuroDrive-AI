@@ -96,7 +96,7 @@ def _peek_fatigue(state):
         now = time.monotonic()
 
         samples = [
-            closed
+            (stamp, closed)
             for stamp, closed in state.closure_samples
             if now - stamp <= drowsiness_detector.PERCLOS_WINDOW_SECONDS
         ]
@@ -107,10 +107,7 @@ def _peek_fatigue(state):
             if now - stamp <= drowsiness_detector.YAWN_WINDOW_SECONDS
         )
 
-    if len(samples) >= drowsiness_detector.PERCLOS_MIN_SAMPLES:
-        perclos = sum(1 for closed in samples if closed) * 100.0 / len(samples)
-    else:
-        perclos = 0.0
+    perclos = drowsiness_detector.time_weighted_perclos(samples)
 
     score = min(70.0, perclos * 3.0) + min(30.0, yawns * 10.0)
 
